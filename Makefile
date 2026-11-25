@@ -27,7 +27,7 @@ USEMSG	= usemsg
 QNX_SRCS = src/imu_main.c src/imu_resmgr.c
 PORT_SRCS = src/imu_part.c src/imu_st.c
 ST_SRCS	= st/asm330lhh_reg.c
-SIM_SRCS = sim/asm330lhh_sim.c
+SIM_SRCS = sim/asm330lhh_sim.c sim/asm330lhh_script.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
