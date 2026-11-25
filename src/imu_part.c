@@ -52,6 +52,28 @@ static const struct imu_fs asm330lhh_gyro_fs[] = {
 	{ 4000, 1, 140000 },
 };
 
+/*
+ * Temperature batch rates: ODR_T_BATCH codes (ASM330LHH datasheet,
+ * FIFO_CTRL4). Code 0 keeps the temperature out of the FIFO.
+ */
+static const struct imu_odr asm330lhh_temp_batch[] = {
+	{ 0, 0 },
+	{ 1600, 1 },
+	{ 12500, 2 },
+	{ 52000, 3 },
+};
+
+/*
+ * Timestamp batching: DEC_TS_BATCH codes (ASM330LHH datasheet,
+ * FIFO_CTRL4). Code 0, no timestamps in the FIFO, is left out: the
+ * driver times every sample from the timestamp words.
+ */
+static const struct imu_ts_dec asm330lhh_ts_dec[] = {
+	{ 1, 1 },
+	{ 8, 2 },
+	{ 32, 3 },
+};
+
 const struct imu_part imu_part_asm330lhh = {
 	.name = "asm330lhh",
 	.who_am_i = 0x6b,
@@ -61,6 +83,10 @@ const struct imu_part imu_part_asm330lhh = {
 	.naccel_fs = NELEM(asm330lhh_accel_fs),
 	.gyro_fs = asm330lhh_gyro_fs,
 	.ngyro_fs = NELEM(asm330lhh_gyro_fs),
+	.temp_batch = asm330lhh_temp_batch,
+	.ntemp_batch = NELEM(asm330lhh_temp_batch),
+	.ts_dec = asm330lhh_ts_dec,
+	.nts_dec = NELEM(asm330lhh_ts_dec),
 };
 
 /*
@@ -79,19 +105,26 @@ const struct imu_part imu_part_asm330lhh = {
 #define TS_DEN	1000000
 #define TS_FINE 1500
 
-int
-imu_part_odr(const struct imu_part *part, uint32_t mhz,
+static int
+odr_find(const struct imu_odr *tab, size_t n, uint32_t mhz,
     const struct imu_odr **odr)
 {
 	size_t i;
 
-	for (i = 0; i < part->nodr; i++) {
-		if (part->odr[i].mhz == mhz) {
-			*odr = &part->odr[i];
+	for (i = 0; i < n; i++) {
+		if (tab[i].mhz == mhz) {
+			*odr = &tab[i];
 			return (0);
 		}
 	}
 	return (EINVAL);
+}
+
+int
+imu_part_odr(const struct imu_part *part, uint32_t mhz,
+    const struct imu_odr **odr)
+{
+	return (odr_find(part->odr, part->nodr, mhz, odr));
 }
 
 static int
@@ -121,6 +154,28 @@ imu_part_gyro_fs(const struct imu_part *part, uint32_t dps,
     const struct imu_fs **fs)
 {
 	return (fs_find(part->gyro_fs, part->ngyro_fs, dps, fs));
+}
+
+int
+imu_part_temp_batch(const struct imu_part *part, uint32_t mhz,
+    const struct imu_odr **odr)
+{
+	return (odr_find(part->temp_batch, part->ntemp_batch, mhz, odr));
+}
+
+int
+imu_part_ts_dec(const struct imu_part *part, uint32_t slots,
+    const struct imu_ts_dec **dec)
+{
+	size_t i;
+
+	for (i = 0; i < part->nts_dec; i++) {
+		if (part->ts_dec[i].slots == slots) {
+			*dec = &part->ts_dec[i];
+			return (0);
+		}
+	}
+	return (EINVAL);
 }
 
 /* n / d for d > 0, rounded half away from zero. */
