@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Host unit tests for the portable driver code. Needs a C99 compiler and
+# GNU make, no QNX SDP.
+#
+#   make check
+#   make check CC=gcc CFLAGS="-Wall -Wextra -Werror -fsanitize=address,undefined -g"
+
+CC	?= cc
+CFLAGS	?= -Wall -Wextra -Werror -g
+# Kept out of CFLAGS so a CFLAGS given on the command line cannot drop it.
+STD	= -std=c99 -pedantic
+CPPFLAGS += -I../include -I../src
+
+BUILD	= ../build/host
+TESTS	= test_units
+BINS	= $(TESTS:%=$(BUILD)/%)
+
+# Sources each test program links besides its own file and the harness.
+SRCS_test_units = ../src/imu_part.c
+
+HARNESS	= t.c t.h
+HDRS	= $(wildcard ../include/*.h ../src/*.h)
+
+.PHONY: all check clean FORCE
+.DELETE_ON_ERROR:
+
+all: $(BINS)
+
+check: $(BINS)
+	@fail=0; \
+	for t in $(BINS); do \
+		echo "# $${t##*/}"; \
+		$$t || fail=1; \
+	done; \
+	exit $$fail
+
+# Rebuild everything when the compiler or the flags change, so a run with
+# sanitizers never reuses binaries built without them.
+$(BUILD)/flags: FORCE | $(BUILD)
+	@echo '$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS)' | \
+	    cmp -s - $@ || \
+	    echo '$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS)' > $@
+
+.SECONDEXPANSION:
+$(BINS): $(BUILD)/%: %.c $$(SRCS_$$*) $(HARNESS) $(HDRS) $(BUILD)/flags \
+    | $(BUILD)
+	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) -o $@ $< t.c $(SRCS_$*) $(LDFLAGS)
+
+$(BUILD):
+	mkdir -p $@
+
+clean:
+	rm -rf $(BUILD)
