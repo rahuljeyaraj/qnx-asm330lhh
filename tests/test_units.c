@@ -5,9 +5,10 @@
 
 /*
  * Tests of the part table, the unit conversions and the record layout.
- * The expected values are worked out by hand from the sensitivities in
- * the ASM330LHH datasheet (Table 3, Table 4 notes) and the timestamp
- * formula in AN5296 §6, not computed with the code under test.
+ * The expected values are worked out by hand from the register codes and
+ * sensitivities in the ASM330LHH datasheet (CTRL1_XL, CTRL2_G,
+ * FIFO_CTRL4, Table 3, Table 4 notes) and the timestamp formula in
+ * AN5296 §6, not computed with the code under test.
  */
 
 #include <errno.h>
@@ -139,6 +140,73 @@ test_gyro_fs_lookup(void)
 }
 
 static void
+test_temp_batch_lookup(void)
+{
+	static const struct {
+		uint32_t mhz;
+		uint8_t code;
+	} want[] = {
+		{ 0, 0 },
+		{ 1600, 1 },
+		{ 12500, 2 },
+		{ 52000, 3 },
+	};
+	static const uint32_t bad[] = { 1, 1000, 1500, 26000, 104000 };
+	const struct imu_odr *odr;
+	size_t i;
+
+	T_EQ_U32(part->ntemp_batch, T_NCASES(want));
+	for (i = 0; i < T_NCASES(want); i++) {
+		odr = NULL;
+		if (!T_EQ_U32(imu_part_temp_batch(part, want[i].mhz, &odr),
+			0) ||
+		    !T_ASSERT(odr != NULL)) {
+			t_diag("%u mHz", (unsigned)want[i].mhz);
+			continue;
+		}
+		T_EQ_U32(odr->mhz, want[i].mhz);
+		T_EQ_U32(odr->code, want[i].code);
+	}
+	for (i = 0; i < T_NCASES(bad); i++) {
+		odr = NULL;
+		if (!T_EQ_U32(imu_part_temp_batch(part, bad[i], &odr), EINVAL))
+			t_diag("%u mHz", (unsigned)bad[i]);
+		T_ASSERT(odr == NULL);
+	}
+}
+
+static void
+test_ts_dec_lookup(void)
+{
+	static const struct imu_ts_dec want[] = {
+		{ 1, 1 },
+		{ 8, 2 },
+		{ 32, 3 },
+	};
+	static const uint32_t bad[] = { 0, 2, 4, 16, 64 };
+	const struct imu_ts_dec *dec;
+	size_t i;
+
+	T_EQ_U32(part->nts_dec, T_NCASES(want));
+	for (i = 0; i < T_NCASES(want); i++) {
+		dec = NULL;
+		if (!T_EQ_U32(imu_part_ts_dec(part, want[i].slots, &dec), 0) ||
+		    !T_ASSERT(dec != NULL)) {
+			t_diag("every %u slots", (unsigned)want[i].slots);
+			continue;
+		}
+		T_EQ_U32(dec->slots, want[i].slots);
+		T_EQ_U32(dec->code, want[i].code);
+	}
+	for (i = 0; i < T_NCASES(bad); i++) {
+		dec = NULL;
+		if (!T_EQ_U32(imu_part_ts_dec(part, bad[i], &dec), EINVAL))
+			t_diag("every %u slots", (unsigned)bad[i]);
+		T_ASSERT(dec == NULL);
+	}
+}
+
+static void
 test_who_am_i(void)
 {
 	T_EQ_U32(part->who_am_i, 0x6b);
@@ -256,6 +324,8 @@ static const struct t_case cases[] = {
 	T_CASE(test_odr_lookup),
 	T_CASE(test_accel_fs_lookup),
 	T_CASE(test_gyro_fs_lookup),
+	T_CASE(test_temp_batch_lookup),
+	T_CASE(test_ts_dec_lookup),
 	T_CASE(test_who_am_i),
 	T_CASE(test_accel_ug),
 	T_CASE(test_gyro_mdps),

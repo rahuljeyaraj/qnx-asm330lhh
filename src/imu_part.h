@@ -15,10 +15,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* An output data rate and the register code that selects it. */
+/*
+ * A rate and the register code that selects it: an output data rate
+ * (ODR_XL, ODR_G, BDR_XL and BDR_GY) or a temperature batch rate
+ * (ODR_T_BATCH).
+ */
 struct imu_odr {
 	uint32_t mhz; /* rate in mHz */
-	uint8_t code; /* ODR_XL, ODR_G, BDR_XL and BDR_GY value */
+	uint8_t code; /* register field value */
 };
 
 /* A full-scale range and its sensitivity. */
@@ -26,6 +30,12 @@ struct imu_fs {
 	uint32_t range;	  /* +/-range, in g or dps */
 	uint8_t code;	  /* FS_XL or FS_G field value */
 	uint32_t per_lsb; /* ug or micro-dps per LSB */
+};
+
+/* Timestamp batching: one timestamp word in the FIFO every slots slots. */
+struct imu_ts_dec {
+	uint32_t slots;
+	uint8_t code; /* DEC_TS_BATCH value */
 };
 
 struct imu_part {
@@ -37,6 +47,10 @@ struct imu_part {
 	size_t naccel_fs;
 	const struct imu_fs *gyro_fs;
 	size_t ngyro_fs;
+	const struct imu_odr *temp_batch;
+	size_t ntemp_batch;
+	const struct imu_ts_dec *ts_dec;
+	size_t nts_dec;
 };
 
 extern const struct imu_part imu_part_asm330lhh;
@@ -51,6 +65,11 @@ int imu_part_accel_fs(const struct imu_part *part, uint32_t g,
     const struct imu_fs **fs);
 int imu_part_gyro_fs(const struct imu_part *part, uint32_t dps,
     const struct imu_fs **fs);
+/* A temperature batch rate in mHz; 0 means not batched. */
+int imu_part_temp_batch(const struct imu_part *part, uint32_t mhz,
+    const struct imu_odr **odr);
+int imu_part_ts_dec(const struct imu_part *part, uint32_t slots,
+    const struct imu_ts_dec **dec);
 
 /* Accelerometer output in ug; exact. */
 int32_t imu_accel_ug(int16_t raw, uint32_t ug_per_lsb);
