@@ -22,14 +22,15 @@ USEMSG	= usemsg
 # Each source file is built with one of two flag sets:
 #   QNX   start-up, resource manager; QNX OS headers
 #   PORT  portable C99; only standard C headers, also built by the host
-#         tests
+#         tests. ST's register driver in st/ is portable too.
 QNX_SRCS = src/imu_main.c src/imu_resmgr.c
-PORT_SRCS = src/imu_part.c
+PORT_SRCS = src/imu_part.c src/imu_st.c
+ST_SRCS	= st/asm330lhh_reg.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 
-COMMON_CFLAGS = -O2 -g -Iinclude $(DEPFLAGS)
+COMMON_CFLAGS = -O2 -g -Iinclude -Ist $(DEPFLAGS)
 # Header dependencies. qcc ignores a bare -MMD, so pass it to the
 # preprocessor directly, which also needs the object name (-MT).
 DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
@@ -37,7 +38,8 @@ LDLIBS	= -lslog2
 
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
-OBJS	= $(QNX_OBJS) $(PORT_OBJS)
+ST_OBJS	= $(ST_SRCS:st/%.c=$(OUT)/%.o)
+OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(ST_OBJS)
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help
@@ -63,6 +65,9 @@ $(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -c -o $@ $<
 
 $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
+	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
+
+$(ST_OBJS): $(OUT)/%.o: st/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
 
 $(OUT):
