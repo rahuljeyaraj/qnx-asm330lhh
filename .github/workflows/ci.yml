@@ -39,7 +39,8 @@ jobs:
               -r .github/requirements-clang-format.txt
           echo "$RUNNER_TEMP/clang-format/bin" >> "$GITHUB_PATH"
       # Changed C files only, or every C file when the rules or the
-      # clang-format release changed.
+      # clang-format release changed. ST's register driver in st/ is
+      # imported unchanged and keeps ST's style.
       - name: Check formatting of changed C files
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -47,10 +48,11 @@ jobs:
           clang-format --version
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
               git diff --quiet "$BASE" HEAD -- .clang-format \
+                  .clang-format-ignore \
                   .github/requirements-clang-format.txt; then
-            files=$(git diff --name-only --diff-filter=ACMR "$BASE" HEAD -- '*.c' '*.h')
+            files=$(git diff --name-only --diff-filter=ACMR "$BASE" HEAD -- '*.c' '*.h' ':!st/')
           else
-            files=$(git ls-files -- '*.c' '*.h')
+            files=$(git ls-files -- '*.c' '*.h' ':!st/')
           fi
           if [ -z "$files" ]; then
             echo "No C files to check."
@@ -135,8 +137,9 @@ jobs:
           persist-credentials: false
       - uses: codespell-project/actions-codespell@e3258cca84ce02b0bb36a3d41f2c18f719a0cc1a # v2.4.3
         with:
-          # Licence texts are kept exactly as published.
-          skip: ./LICENSE,./LICENSES
+          # Licence texts and ST's imported register driver are kept
+          # exactly as published.
+          skip: ./LICENSE,./LICENSES,./st
 
   # Unit tests for the portable driver code, built with the host gcc and
   # run under the address and undefined-behaviour sanitizers.
