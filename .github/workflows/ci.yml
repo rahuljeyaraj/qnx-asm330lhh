@@ -1,0 +1,158 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Checks that need no QNX SDP. The driver itself is built with qcc and
+# tested on hardware by the maintainer before each release.
+#
+# Actions are pinned to full commit SHAs; the comment names the tag.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # One exact release, the one contributors use: releases within 18.1
+      # format some code differently.
+      - name: Install clang-format 18.1.8
+        run: |
+          python3 -m venv "$RUNNER_TEMP/clang-format"
+          "$RUNNER_TEMP/clang-format/bin/pip" install --require-hashes \
+              -r .github/requirements-clang-format.txt
+          echo "$RUNNER_TEMP/clang-format/bin" >> "$GITHUB_PATH"
+      # Changed C files only, or every C file when the rules or the
+      # clang-format release changed.
+      - name: Check formatting of changed C files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          clang-format --version
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
+              git diff --quiet "$BASE" HEAD -- .clang-format \
+                  .github/requirements-clang-format.txt; then
+            files=$(git diff --name-only --diff-filter=ACMR "$BASE" HEAD -- '*.c' '*.h')
+          else
+            files=$(git ls-files -- '*.c' '*.h')
+          fi
+          if [ -z "$files" ]; then
+            echo "No C files to check."
+            exit 0
+          fi
+          printf '%s\n' "$files" | xargs -d '\n' clang-format --dry-run --Werror
+
+  licence:
+    name: licence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+  commits:
+    name: commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # Areas and rules: CONTRIBUTING.md, section "Commits".
+          areas='asm330lhh|resmgr|i2c|gpio|build|docs|ci|tests|tools|import'
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            commits=$(git rev-list --no-merges "$BASE..$HEAD_SHA")
+          else
+            commits=$(git rev-list --no-merges -1 "$HEAD_SHA")
+          fi
+          fail=0
+          err() {
+            echo "::error::$short \"$subject\": $1"
+            fail=1
+          }
+          for c in $commits; do
+            short=$(git log -1 --format=%h "$c")
+            subject=$(git log -1 --format=%s "$c")
+            author=$(git log -1 --format='%an <%ae>' "$c")
+
+            if ! printf '%s\n' "$subject" | grep -Eq "^($areas): [^ ]"; then
+              err "subject must be 'area: summary' with an area from CONTRIBUTING.md"
+            fi
+            if [ "${#subject}" -gt 72 ]; then
+              err "subject is longer than 72 characters"
+            fi
+            case "$subject" in
+            *.) err "subject ends with a full stop" ;;
+            esac
+            if printf '%s\n' "$subject" | grep -Eiq '^(fixup|squash|amend)!|\bwip\b'; then
+              err "fixup!, squash! or WIP commit; squash it before merging"
+            fi
+
+            body_lines=$(git log -1 --format=%b "$c" | grep -c '[^[:space:]]' || true)
+            trailer_lines=$(git log -1 --format='%(trailers:only,unfold)' "$c" | grep -c '[^[:space:]]' || true)
+            if [ "$body_lines" -le "$trailer_lines" ]; then
+              err "commit message has no body explaining why"
+            fi
+
+            if ! git log -1 --format='%(trailers:key=Signed-off-by,valueonly,unfold)' "$c" |
+                grep -Fxq "$author"; then
+              err "missing 'Signed-off-by: $author' (use git commit -s)"
+            fi
+          done
+          exit "$fail"
+
+  spelling:
+    name: spelling
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: codespell-project/actions-codespell@e3258cca84ce02b0bb36a3d41f2c18f719a0cc1a # v2.4.3
+        with:
+          # Licence texts are kept exactly as published.
+          skip: ./LICENSE,./LICENSES
+
+  # Enable with the first code: unit tests for the portable driver code
+  # (bring-up, FIFO decoding, timestamps, scaling) against a simulated
+  # ASM330LHH, built with the host gcc and run under the address and
+  # undefined-behaviour sanitizers.
+  #
+  # host-tests:
+  #   name: host-tests
+  #   runs-on: ubuntu-24.04
+  #   timeout-minutes: 10
+  #   steps:
+  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  #       with:
+  #         persist-credentials: false
+  #     - name: Build and run host tests
+  #       run: >-
+  #         make -C tests check
+  #         CC=gcc
+  #         CFLAGS="-Wall -Wextra -Werror -fsanitize=address,undefined -g"
