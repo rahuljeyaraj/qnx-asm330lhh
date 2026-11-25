@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licence information for files that cannot carry an SPDX header.
+# Format: https://reuse.software/spec-3.3/
+
+version = 1
+
+[[annotations]]
+path = ["NOTICE", ".github/pull_request_template.md"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Rahul Jeyaraj"
+SPDX-License-Identifier = "Apache-2.0"
