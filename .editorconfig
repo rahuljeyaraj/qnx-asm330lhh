@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Editor settings: https://editorconfig.org
+# C follows FreeBSD style(9); see .clang-format and CONTRIBUTING.md.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{c,h}]
+indent_style = tab
+indent_size = 8
+tab_width = 8
+max_line_length = 80
+
+[{Makefile,*.mk,*.sh}]
+indent_style = tab
+indent_size = 8
+tab_width = 8
+
+[*.{yml,yaml,toml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+indent_style = space
+indent_size = 2
+
+# Licence texts are kept exactly as published.
+[{LICENSE,LICENSES/*}]
+trim_trailing_whitespace = unset
+insert_final_newline = unset

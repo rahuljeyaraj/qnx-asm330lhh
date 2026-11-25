@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+
+# Store and check out text files with LF on every platform, Windows
+# included. QNX tools and the style checks expect LF.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary

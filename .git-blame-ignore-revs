@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Commits that only change formatting, so that git blame skips them.
+# GitHub reads this file on its own. To use it locally, run once:
+#
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# Add one full commit SHA per line, with a comment above it naming the
+# commit subject. Only style-only commits belong here.
