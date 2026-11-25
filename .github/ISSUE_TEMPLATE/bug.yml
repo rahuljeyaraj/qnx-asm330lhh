@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug report
+description: Something in the driver does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go through private
+        reporting instead; see SECURITY.md.
+
+        Logs can contain serial numbers. Replace them with placeholders
+        if you prefer.
+  - type: input
+    id: driver-version
+    attributes:
+      label: Driver version
+      description: Release tag, or commit SHA if built from source.
+      placeholder: v0.1.0 or 1a2b3c4d5e6f
+    validations:
+      required: true
+  - type: input
+    id: sdp-version
+    attributes:
+      label: QNX SDP version
+      placeholder: "8.0.x"
+    validations:
+      required: true
+  - type: input
+    id: bsp-build
+    attributes:
+      label: BSP build
+      description: Name and build number of the board support package.
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: Raspberry Pi 4 Model B, 4 GB
+    validations:
+      required: true
+  - type: textarea
+    id: sensor-board
+    attributes:
+      label: Sensor board
+      description: >-
+        Sensor board maker, model and revision, and how it is wired (I2C
+        bus and address, interrupt pin and GPIO, jumper settings).
+    validations:
+      required: true
+  - type: textarea
+    id: command-line
+    attributes:
+      label: Driver command line
+      description: >-
+        The command that starts the driver, with all options, and how it
+        is started (by hand, from a start-up script or under plms).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands and configuration, from boot to the problem.
+      placeholder: |
+        1. Start the driver with ...
+        2. Run ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: slog2info
+    attributes:
+      label: slog2info output
+      description: Output of `slog2info` covering the problem.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Workarounds tried, related issues, other context.
