@@ -37,8 +37,8 @@ targets.
 ## Run the host tests
 
 The unit conversions, the sensor's part table and, later, the rest of
-the sensor code are plain C99 and are tested on the build machine, so
-the tests need no hardware:
+the sensor code are plain C99 and are tested on the build machine
+against a simulated ASM330LHH (`sim/`), so the tests need no hardware:
 
 ```sh
 make check
