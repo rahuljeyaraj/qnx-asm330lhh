@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Files clang-format leaves alone (read by clang-format 18 and later).
+# ST's register driver keeps ST's own style: it is imported unchanged.
+st/**
