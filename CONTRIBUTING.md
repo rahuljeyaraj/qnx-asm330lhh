@@ -67,7 +67,9 @@ The points that matter most:
   test harness with `t_`; everything else is `static`. Macros and enum
   values are `UPPER_CASE`.
 - Register names and fields come from ST's `asm330lhh_reg.h`. No magic
-  numbers in code.
+  numbers in code. The simulated sensor in `sim/` is the exception: it
+  takes its own names from the datasheet and includes no driver or ST
+  header, so that it cannot share a misreading with the driver.
 - Functions return `0` or a positive `errno` value.
 - Error paths use `goto` to labels named for what they undo, such as
   `out_close_i2c`.

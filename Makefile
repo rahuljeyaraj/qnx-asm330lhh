@@ -22,10 +22,12 @@ USEMSG	= usemsg
 # Each source file is built with one of two flag sets:
 #   QNX   start-up, resource manager; QNX OS headers
 #   PORT  portable C99; only standard C headers, also built by the host
-#         tests. ST's register driver in st/ is portable too.
+#         tests. ST's register driver in st/ and the simulated chip in
+#         sim/ are portable too.
 QNX_SRCS = src/imu_main.c src/imu_resmgr.c
 PORT_SRCS = src/imu_part.c src/imu_st.c
 ST_SRCS	= st/asm330lhh_reg.c
+SIM_SRCS = sim/asm330lhh_sim.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
@@ -39,7 +41,8 @@ LDLIBS	= -lslog2
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
 ST_OBJS	= $(ST_SRCS:st/%.c=$(OUT)/%.o)
-OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(ST_OBJS)
+SIM_OBJS = $(SIM_SRCS:sim/%.c=$(OUT)/%.o)
+OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(ST_OBJS) $(SIM_OBJS)
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help
@@ -68,6 +71,9 @@ $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
 
 $(ST_OBJS): $(OUT)/%.o: st/%.c | $(OUT)
+	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
+
+$(SIM_OBJS): $(OUT)/%.o: sim/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
 
 $(OUT):
