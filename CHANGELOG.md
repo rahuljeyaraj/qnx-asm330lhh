@@ -12,4 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Build system and an empty `/dev/imu0` resource manager.
+
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main

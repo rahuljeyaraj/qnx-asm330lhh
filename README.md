@@ -33,9 +33,9 @@ and BSP build each release was tested with.
 
 ## Building
 
-Build instructions will follow with the first source code. You will need
-your own QNX SDP 8.0 installation: this repository contains no QNX SDP
-files, and releases are source only.
+See [docs/build.md](docs/build.md). You need your own QNX SDP 8.0
+installation: this repository contains no QNX SDP files, and releases
+are source only.
 
 ## Licence
 
