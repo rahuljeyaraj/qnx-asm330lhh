@@ -15,5 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Build system and an empty `/dev/imu0` resource manager.
+- STMicroelectronics' ASM330LHH register driver (`asm330lhh-pid`,
+  BSD-3-Clause), unchanged, in `st/`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
