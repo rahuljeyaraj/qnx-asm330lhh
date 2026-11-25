@@ -11,17 +11,18 @@ CC	?= cc
 CFLAGS	?= -Wall -Wextra -Werror -g
 # Kept out of CFLAGS so a CFLAGS given on the command line cannot drop it.
 STD	= -std=c99 -pedantic
-CPPFLAGS += -I../include -I../src
+CPPFLAGS += -I../include -I../src -I../st
 
 BUILD	= ../build/host
-TESTS	= test_units
+TESTS	= test_units test_st
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
 SRCS_test_units = ../src/imu_part.c
+SRCS_test_st = ../src/imu_st.c ../src/imu_part.c ../st/asm330lhh_reg.c
 
 HARNESS	= t.c t.h
-HDRS	= $(wildcard ../include/*.h ../src/*.h)
+HDRS	= $(wildcard ../include/*.h ../src/*.h ../st/*.h)
 
 .PHONY: all check clean FORCE
 .DELETE_ON_ERROR:
