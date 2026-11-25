@@ -1,2 +1,11 @@
 qnx-asm330lhh
 Copyright 2026 Rahul Jeyaraj
+
+This product includes the ASM330LHH register driver from
+STMicroelectronics (asm330lhh-pid), unchanged, in the st/ directory:
+
+Copyright (c) 2019, STMicroelectronics
+Copyright (c) 2021 STMicroelectronics
+All rights reserved.
+
+It is licensed under the BSD 3-Clause License; see st/LICENSE.
