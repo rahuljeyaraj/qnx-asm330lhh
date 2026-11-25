@@ -11,3 +11,11 @@ path = ["NOTICE", ".github/pull_request_template.md"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Rahul Jeyaraj"
 SPDX-License-Identifier = "Apache-2.0"
+
+# ST's register driver, imported unchanged from ST's asm330lhh-pid
+# repository. The files keep ST's own header, which has no SPDX lines.
+[[annotations]]
+path = "st/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2019-2021 STMicroelectronics"
+SPDX-License-Identifier = "BSD-3-Clause"
