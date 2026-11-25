@@ -37,11 +37,20 @@ See [docs/build.md](docs/build.md). You need your own QNX SDP 8.0
 installation: this repository contains no QNX SDP files, and releases
 are source only.
 
-## Licence
+## Licence and provenance
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Every
-file states its copyright and licence in SPDX form, checked with
-[REUSE](https://reuse.software/).
+Apache License 2.0, except for ST's files in `st/` (below). See
+[LICENSE](LICENSE) and [NOTICE](NOTICE). Every file states its
+copyright and licence in SPDX form or in [REUSE.toml](REUSE.toml),
+checked with [REUSE](https://reuse.software/).
+
+The register definitions and field access functions in [st/](st/) are
+STMicroelectronics' ASM330LHH driver,
+[asm330lhh-pid](https://github.com/STMicroelectronics/asm330lhh-pid),
+under the BSD 3-Clause License ([st/LICENSE](st/LICENSE)). They are
+kept exactly as ST publishes them, at commit `494395b`, and are never
+edited here: fixes go to ST. The rest of the driver calls them through
+its own bus layer.
 
 ## Contributing
 
