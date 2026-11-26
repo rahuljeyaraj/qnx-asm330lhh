@@ -49,4 +49,18 @@ _Static_assert(sizeof(struct imu_record) == 32,
     "struct imu_record must be 32 bytes");
 #endif
 
+/*
+ * How the sensor is set up. Every struct that goes through devctl()
+ * starts with its own size, so later versions can grow it.
+ */
+struct imu_config {
+	uint32_t size;	      /* sizeof(struct imu_config) */
+	uint32_t odr_mhz;     /* data rate of both sensors, in mHz */
+	uint32_t accel_fs_g;  /* accelerometer full scale: 2, 4, 8 or 16 g */
+	uint32_t gyro_fs_dps; /* gyroscope full scale: 125 ... 4000 dps */
+	uint32_t watermark;   /* FIFO words that raise the interrupt, 1..511 */
+	uint32_t temp_mhz;    /* temperature batch rate in mHz, 0 for none */
+	uint32_t ts_decimation; /* time slots per timestamp word: 1, 8, 32 */
+};
+
 #endif /* IMU_H */
