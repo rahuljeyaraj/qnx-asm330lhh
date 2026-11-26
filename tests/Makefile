@@ -14,7 +14,8 @@ STD	= -std=c99 -pedantic
 CPPFLAGS += -I../include -I../src -I../st -I../sim
 
 BUILD	= ../build/host
-TESTS	= test_units test_st test_sim test_script test_core
+TESTS	= test_units test_st test_sim test_script test_fifo test_ring \
+    test_core
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
@@ -22,6 +23,8 @@ SRCS_test_units = ../src/imu_part.c
 SRCS_test_st = ../src/imu_st.c ../src/imu_part.c ../st/asm330lhh_reg.c
 SRCS_test_sim = ../sim/asm330lhh_sim.c
 SRCS_test_script = ../sim/asm330lhh_script.c ../sim/asm330lhh_sim.c
+SRCS_test_fifo = ../src/imu_fifo.c ../src/imu_part.c
+SRCS_test_ring = ../src/imu_ring.c
 SRCS_test_core = ../src/imu_core.c ../src/imu_fifo.c ../src/imu_st.c \
     ../src/imu_part.c ../st/asm330lhh_reg.c ../sim/asm330lhh_sim.c
 

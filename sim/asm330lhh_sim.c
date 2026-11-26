@@ -500,6 +500,7 @@ static void
 fifo_step(struct asm330lhh_sim *s, uint64_t t, bool xl, bool g)
 {
 	uint32_t cx, cg, cs, tb, dec;
+	bool ts;
 
 	tb = temp_batch_coeff(s);
 	if (tb != 0 && t % period(tb) == 0)
@@ -512,8 +513,9 @@ fifo_step(struct asm330lhh_sim *s, uint64_t t, bool xl, bool g)
 	if (t % period(cs) != 0)
 		return;
 	dec = ts_decimation(s);
-	if ((s->reg[SIM_REG_CTRL10_C] & CTRL10_TIMESTAMP_EN) != 0 && dec != 0 &&
-	    s->slot % dec == 0)
+	ts = (s->reg[SIM_REG_CTRL10_C] & CTRL10_TIMESTAMP_EN) != 0 &&
+	    dec != 0 && s->slot % dec == 0;
+	if (ts && !s->ts_last)
 		push_ts(s);
 	if (cg != 0 && t % period(cg) == 0)
 		push_xyz(s, SIM_TAG_GYRO, s->g_raw);
@@ -523,6 +525,8 @@ fifo_step(struct asm330lhh_sim *s, uint64_t t, bool xl, bool g)
 		push_temp(s);
 		s->temp_due = false;
 	}
+	if (ts && s->ts_last)
+		push_ts(s);
 	s->slot++;
 }
 
@@ -1064,6 +1068,12 @@ sim_set_selftest_delta(struct asm330lhh_sim *s, int32_t accel_ug,
 {
 	s->st_accel_ug = accel_ug;
 	s->st_gyro_mdps = gyro_mdps;
+}
+
+void
+sim_set_ts_last(struct asm330lhh_sim *s, bool on)
+{
+	s->ts_last = on;
 }
 
 /* INTERNAL_FREQ_FINE: 0.15 % per step, two's complement (DS 63h). */
