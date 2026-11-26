@@ -33,6 +33,29 @@ test_record_layout(void)
 	T_EQ_U32(offsetof(struct imu_record, v), 20);
 }
 
+/*
+ * The devctl structures are part of the interface too: no padding the
+ * compiler could place differently, 64-bit fields on 8-byte offsets.
+ */
+static void
+test_devctl_layout(void)
+{
+	T_EQ_U32(sizeof(struct imu_config), 28);
+	T_EQ_U32(sizeof(struct imu_selftest), 44);
+	T_EQ_U32(sizeof(struct imu_info), 128);
+	T_EQ_U32(offsetof(struct imu_info, backend), 68);
+	T_EQ_U32(offsetof(struct imu_info, config), 84);
+	T_EQ_U32(offsetof(struct imu_info, ring_size), 124);
+	T_EQ_U32(sizeof(struct imu_stats), 80);
+	T_EQ_U32(offsetof(struct imu_stats, records), 8);
+	T_EQ_U32(offsetof(struct imu_stats, configs), 60);
+	T_EQ_U32(offsetof(struct imu_stats, fd_records), 64);
+	T_EQ_U32(offsetof(struct imu_stats, fd_lost), 72);
+	T_EQ_U32(sizeof(struct imu_time_sync), 32);
+	T_EQ_U32(offsetof(struct imu_time_sync, sensor_ns), 8);
+	T_EQ_U32(offsetof(struct imu_time_sync, mono_after_ns), 24);
+}
+
 static void
 test_odr_lookup(void)
 {
@@ -324,6 +347,7 @@ test_ts_ns(void)
 
 static const struct t_case cases[] = {
 	T_CASE(test_record_layout),
+	T_CASE(test_devctl_layout),
 	T_CASE(test_odr_lookup),
 	T_CASE(test_accel_fs_lookup),
 	T_CASE(test_gyro_fs_lookup),

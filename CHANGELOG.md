@@ -30,5 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registers and the INT2 pin, before and after the sensor is wired.
 - Wiring and test descriptions in `docs/hardware-setup.md` and
   `docs/testing.md`.
+- `include/imu.h`: the driver info, counters and time sync structures
+  and the `DCMD_IMU_*` devctl commands.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
