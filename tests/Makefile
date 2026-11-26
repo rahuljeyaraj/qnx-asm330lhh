@@ -15,7 +15,7 @@ CPPFLAGS += -I../include -I../src -I../st -I../sim
 
 BUILD	= ../build/host
 TESTS	= test_units test_st test_sim test_script test_fifo test_ring \
-    test_core test_simdev
+    test_core test_simdev test_opts
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
@@ -27,6 +27,8 @@ SRCS_test_fifo = ../src/imu_fifo.c ../src/imu_part.c
 SRCS_test_ring = ../src/imu_ring.c
 SRCS_test_core = ../src/imu_core.c ../src/imu_fifo.c ../src/imu_st.c \
     ../src/imu_part.c ../st/asm330lhh_reg.c ../sim/asm330lhh_sim.c
+SRCS_test_opts = ../src/imu_opts.c ../src/imu_core.c ../src/imu_fifo.c \
+    ../src/imu_st.c ../src/imu_part.c ../st/asm330lhh_reg.c
 SRCS_test_simdev = ../src/imu_simdev.c ../src/imu_core.c ../src/imu_fifo.c \
     ../src/imu_st.c ../src/imu_part.c ../st/asm330lhh_reg.c \
     ../sim/asm330lhh_sim.c ../sim/asm330lhh_script.c
