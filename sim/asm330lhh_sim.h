@@ -25,7 +25,8 @@
  *
  * Choices the documents leave open, to be checked on the chip:
  *   - Words written in one FIFO time slot come in this order: timestamp,
- *     gyroscope, accelerometer, temperature.
+ *     gyroscope, accelerometer, temperature (sim_set_ts_last() moves the
+ *     timestamp to the end).
  *   - A timestamp word carries the TAG_CNT of the data of its slot.
  *   - DIFF_FIFO counts the word shown in FIFO_DATA_OUT_TAG..Z_H; reading
  *     FIFO_DATA_OUT_Z_H (7Eh) removes it. An empty FIFO reads as zeros.
@@ -197,6 +198,7 @@ struct asm330lhh_sim {
 	bool ovr_latched; /* FIFO_OVR_LATCHED */
 	uint32_t slot;	  /* time slots since the FIFO left bypass */
 	bool temp_due;	  /* a temperature word waits for the next slot */
+	bool ts_last;	  /* the timestamp word comes last in its slot */
 
 	bool int2; /* INT2 pin level */
 
@@ -233,6 +235,12 @@ void sim_set_selftest_delta(struct asm330lhh_sim *s, int32_t accel_ug,
     int32_t gyro_mdps);
 void sim_set_freq_fine(struct asm330lhh_sim *s, int8_t freq_fine);
 void sim_set_timestamp(struct asm330lhh_sim *s, uint32_t ticks);
+
+/*
+ * Moves the timestamp word of each slot behind the data words, the other
+ * order the documents allow, so the driver can be tested with both.
+ */
+void sim_set_ts_last(struct asm330lhh_sim *s, bool on);
 
 /* Faults. */
 void sim_fault_nack(struct asm330lhh_sim *s, uint32_t n);

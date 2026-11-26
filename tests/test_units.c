@@ -36,16 +36,18 @@ test_record_layout(void)
 static void
 test_odr_lookup(void)
 {
+	/* ODR coefficients: 6667 Hz / rate, a power of two (AN5296 §6). */
 	static const struct {
 		uint32_t mhz;
 		uint8_t code;
+		uint32_t coeff;
 	} want[] = {
-		{ 12500, 1 },
-		{ 26000, 2 },
-		{ 52000, 3 },
-		{ 104000, 4 },
-		{ 208000, 5 },
-		{ 416000, 6 },
+		{ 12500, 1, 512 },
+		{ 26000, 2, 256 },
+		{ 52000, 3, 128 },
+		{ 104000, 4, 64 },
+		{ 208000, 5, 32 },
+		{ 416000, 6, 16 },
 	};
 	static const uint32_t bad[] = { 0, 1600, 12000, 100000, 104001, 833000,
 		1667000, 6667000 };
@@ -62,6 +64,7 @@ test_odr_lookup(void)
 		}
 		T_EQ_U32(odr->mhz, want[i].mhz);
 		T_EQ_U32(odr->code, want[i].code);
+		T_EQ_U32(odr->coeff, want[i].coeff);
 	}
 	for (i = 0; i < T_NCASES(bad); i++) {
 		odr = NULL;
