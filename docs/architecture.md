@@ -17,8 +17,13 @@ The sensor code is portable C99. Only a thin outer layer knows about QNX,
 so the rest runs on the build machine against a simulated sensor.
 
 ```
-  clients of /dev/imu0                          (resource manager: later)
+  clients of /dev/imu0: open, read, select, devctl
   ---------------------------------------------------------------------
+  src/imu_resmgr.c  the resource manager: OCBs, blocked reads, select,
+                    devctl, the command slot for the chip thread
+  src/imu_main.c    options, attach, privilege drop, threads, signals
+  ---------------------------------------------------------------------
+  src/imu_opts.c    option checks
   src/imu_ring.c    the record ring, one position per reader
   src/imu_core.c    bring-up, reconfiguration, shutdown, self-test,
                     FIFO drain
@@ -29,7 +34,8 @@ so the rest runs on the build machine against a simulated sensor.
   ---------------------------------------------------------------------
   struct imu_bus_ops   read, write, delay, now
   ---------------------------------------------------------------------
-  QNX I2C backend (later)       |  sim/asm330lhh_sim.c, for the tests
+  src/imu_qnx.c: I2C, rpi_gpio,  |  src/imu_simdev.c + sim/: the
+  timers, the event channel      |  simulated sensor (-b sim, tests)
 ```
 
 - **`struct imu_bus_ops`** (`src/imu_bus.h`) is the only way the sensor
@@ -216,6 +222,65 @@ ring behind loses only its own oldest records: it moves on to the oldest
 record still there, and that record carries `IMU_REC_LOST` in its copy.
 The ring has no lock of its own; the caller holds one around each call.
 
+## Threads and the resource manager
+
+The driver runs three threads. Only the chip thread talks to the sensor,
+and only the resource manager thread talks to the clients, so a client's
+call never waits for the I2C bus.
+
+| Thread | Owns | Waits in |
+|---|---|---|
+| chip (`imu-chip`, `-P`) | the bus, INT2, the core, the timers | `imu_qnx_wait()` on a private channel: INT2 edges, the tick, the simulator's tick, and requests from the other threads |
+| resource manager (the main thread) | the clients: OCBs, blocked reads, `select()` requests, `devctl()` replies | `dispatch_block()` |
+| signal (`imu-signal`) | | `sigwaitinfo()` for SIGTERM, SIGINT, SIGHUP |
+
+The path from the sensor to a client:
+
+```
+INT2 rises (FIFO at the watermark)
+  -> rpi_gpio pulse (or the simulator's edge) -> chip thread
+  -> FIFO drain -> records -> ring (lock held only to append)
+  -> data pulse to the resource manager's channel
+  -> each blocked read() that now has records gets MsgReply();
+     armed select() and ionotify() requests fire
+```
+
+The two threads share one lock, around the ring, the published info and
+counters and the command slot. Nothing waits for I/O or messages while
+holding it.
+
+- **Reads.** Each `open()` gets an OCB with its own ring position. A
+  read with records waiting is answered at once; one without is kept by
+  its receive ID and answered on the next data pulse. A kept read is
+  answered with `EINTR` when its client is unblocked by a signal or a
+  timeout, `EBADF` when the client closes the descriptor, and `ENODEV`
+  when the driver stops.
+- **Commands.** `SET_CONFIG`, `SELFTEST` and `TIME_SYNC` need the sensor.
+  The resource manager thread puts the command in a slot, sends the chip
+  thread an event and leaves the client blocked. The chip thread runs
+  it, stores the result and sends a pulse back; the resource manager
+  thread replies. One command at a time: another gets `EBUSY`. If the
+  client gives up meanwhile, it gets `EINTR` and the result is dropped.
+- **Pulses.** Any client can send a pulse on its connection, so the stop
+  pulse counts only when it comes from the driver's own process. A data
+  or command pulse from a client only makes the driver look at the ring
+  or the slot.
+- **Start-up.** The driver opens its backend and attaches the path as
+  root, drops to the user given with `-U`, then starts the chip thread,
+  which brings the sensor up. The path exists before the sensor runs:
+  readers block until there is data. A sensor that does not answer is
+  tried again every second.
+- **Shutdown.** A signal makes the signal thread send the chip thread a
+  stop event; the chip thread shuts the sensor down and stops the
+  resource manager, which answers every waiting client with `ENODEV` and
+  detaches the path.
+
+With `-b sim` the chip thread's bus operations go to the simulated
+sensor (`src/imu_simdev.c`). Its clock follows the system clock, a
+timer moves it every few milliseconds, and each rising edge of its INT2
+becomes the same INT event that an rpi_gpio pulse is: everything from
+the drain on is the same code as with the real sensor.
+
 ## Tests
 
 `make check` builds the tests with the host compiler and runs them. The
@@ -234,3 +299,9 @@ slot: every sample comes out once, on the simulator's slot times, and the
 line is low after every drain. They also cover a stuck INT2 found by a
 periodic check, burst sizes, an overrun, a re-init, a reconfiguration and
 the self-test in the middle of a stream.
+
+The simulated backend's tests run the core on it the way the chip thread
+does, on a clock the test moves: the sim clock following the host's,
+waits that count in full, INT events only while armed, scripts, control
+lines and a self-test made to fail. The option tests try every option
+with good and bad values; each bad one must be named in the message.

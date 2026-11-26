@@ -18,11 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - STMicroelectronics' ASM330LHH register driver (`asm330lhh-pid`,
   BSD-3-Clause), unchanged, in `st/`.
 - Sensor bring-up, reconfiguration, shutdown and self-test sequences,
-  tested against a simulated ASM330LHH. `/dev/imu0` does not use them
-  yet.
+  tested against a simulated ASM330LHH.
 - FIFO drain, decoding into timestamped records, and a record ring with
   a position per reader, tested against the simulated ASM330LHH.
-  `/dev/imu0` does not use them yet.
 - QNX platform layer: I2C transfers through the QNX I2C framework, the
   INT2 pin through `rpi_gpio`, and the timers and events the driver
   waits for. The build now needs `RPI_GPIO_INC`; see `docs/build.md`.
@@ -41,5 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a control file for motions and faults, for testing without the
   sensor.
 - `imu-cat`, a client that prints records and runs the devctl commands.
+- `docs/usage.md`: options, records, devctl commands, `imu-cat` and the
+  simulated sensor; a quick start in the README.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main

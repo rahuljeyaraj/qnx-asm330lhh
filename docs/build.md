@@ -34,7 +34,8 @@ make RPI_GPIO_INC=<rpi-gpio>/resmgr/public
 SDP's `make` on the `PATH`. `RPI_GPIO_INC` names the directory that holds
 `sys/rpi_gpio.h`. Without either, `make` stops and says what is missing.
 
-The result is `build/aarch64le/imu-asm330lhh`, and the check tool
+The result is `build/aarch64le/imu-asm330lhh`, the client
+`build/aarch64le/imu-cat` ([usage.md](usage.md)), and the check tool
 `build/aarch64le/imu-check` for the Pi (see
 [hardware-setup.md](hardware-setup.md) and [testing.md](testing.md)).
 The build copies the usage text into the driver, so `use imu-asm330lhh`
@@ -43,9 +44,9 @@ on the target lists the options. `make clean` removes `build/`, and
 
 ## Run the host tests
 
-The unit conversions, the sensor's part table and, later, the rest of
-the sensor code are plain C99 and are tested on the build machine
-against a simulated ASM330LHH (`sim/`), so the tests need no hardware:
+The sensor code, the option checks and the simulated backend are plain
+C99 and are tested on the build machine against a simulated ASM330LHH
+(`sim/`), so the tests need no hardware:
 
 ```sh
 make check
@@ -65,22 +66,17 @@ make -C tests check CC=gcc CFLAGS="-Wall -Wextra -Werror -fsanitize=address,unde
 
 ## Try the driver
 
-This version attaches `/dev/imu0` but does not access the sensor yet:
-`read()` blocks until the client is interrupted.
-
-Attaching a path needs root, so start the driver as root and give it,
-with `-U`, the user and groups to run as once the path is attached.
-Copy `imu-asm330lhh` to the target and, as root:
+Without the sensor wired, the driver can run on its simulated
+ASM330LHH (`-b sim`). Copy `imu-asm330lhh` and `imu-cat` to the target
+and start the driver as root, with `-U` naming the user to run as once
+`/dev/imu0` is attached:
 
 ```sh
-./imu-asm330lhh -U <uid>:<gid>[,<gid>...] &
+./imu-asm330lhh -b sim -U <uid>:<gid>[,<gid>...] &
+./imu-cat -n 20
 ```
 
-`id` shows the IDs of a user. The driver runs in the foreground, logs a
-start line with its version to the system log (`slog2info`) and to
-standard error, and stops on SIGTERM, SIGINT or SIGHUP. Stop it with
-`kill <pid>`. `/dev/imu0` disappears when it stops, and a client
-blocked in `read()` gets `ENODEV`.
-
-`-n` attaches another path and `-m` sets its permissions (default
-`0644`: everyone may read). See `use imu-asm330lhh`.
+`imu-cat` prints 20 records: the accelerometer near +1 g on Z, the
+gyroscope near zero. [usage.md](usage.md) describes the options, the
+records, the `devctl()` commands and `imu-cat`. Stop the driver with
+`kill <pid>`; `/dev/imu0` disappears and blocked readers get `ENODEV`.
