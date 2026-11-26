@@ -21,8 +21,9 @@
  * (ODR_T_BATCH).
  */
 struct imu_odr {
-	uint32_t mhz; /* rate in mHz */
-	uint8_t code; /* register field value */
+	uint32_t mhz;	/* rate in mHz */
+	uint8_t code;	/* register field value */
+	uint32_t coeff; /* the rate is 6667 Hz / coeff; 0 for temperature */
 };
 
 /* A full-scale range and its sensitivity. */
