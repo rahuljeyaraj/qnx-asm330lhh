@@ -17,14 +17,17 @@
  * The chip goes up to 6667 Hz. With the accelerometer, the gyroscope and
  * a timestamp word in every time slot, 833 Hz would already need more
  * than a 100 kHz I2C bus can carry, so the table stops at 416 Hz.
+ * Each rate is the chip's 6667 Hz base rate divided by a power of two,
+ * the ODR coefficient (AN5296 §6), which also gives the time between two
+ * FIFO time slots in timestamp ticks.
  */
 static const struct imu_odr asm330lhh_odr[] = {
-	{ 12500, 1 },
-	{ 26000, 2 },
-	{ 52000, 3 },
-	{ 104000, 4 },
-	{ 208000, 5 },
-	{ 416000, 6 },
+	{ 12500, 1, 512 },
+	{ 26000, 2, 256 },
+	{ 52000, 3, 128 },
+	{ 104000, 4, 64 },
+	{ 208000, 5, 32 },
+	{ 416000, 6, 16 },
 };
 
 /*
@@ -57,10 +60,10 @@ static const struct imu_fs asm330lhh_gyro_fs[] = {
  * FIFO_CTRL4). Code 0 keeps the temperature out of the FIFO.
  */
 static const struct imu_odr asm330lhh_temp_batch[] = {
-	{ 0, 0 },
-	{ 1600, 1 },
-	{ 12500, 2 },
-	{ 52000, 3 },
+	{ 0, 0, 0 },
+	{ 1600, 1, 0 },
+	{ 12500, 2, 0 },
+	{ 52000, 3, 0 },
 };
 
 /*
