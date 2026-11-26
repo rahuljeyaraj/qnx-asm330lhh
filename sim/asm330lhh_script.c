@@ -36,6 +36,7 @@ static const struct {
 	{ "parity", SIM_CMD_PARITY, 0, { ARG_MS } },
 	{ "stuck", SIM_CMD_STUCK, 1, { ARG_MS } },
 	{ "freeze", SIM_CMD_FREEZE, 1, { ARG_MS } },
+	{ "selftest", SIM_CMD_SELFTEST, 2, { ARG_UG, ARG_MDPS } },
 	{ "loop", SIM_CMD_LOOP, 0, { ARG_MS } },
 };
 
@@ -255,6 +256,9 @@ run_line(struct sim_script *sc, struct asm330lhh_sim *s,
 		sim_fault_freeze(s, true);
 		sc->freezing = true;
 		sc->freeze_end_us = ms_after(sc, l->arg[0]);
+		break;
+	case SIM_CMD_SELFTEST:
+		sim_set_selftest_delta(s, l->arg[0], l->arg[1]);
 		break;
 	case SIM_CMD_LOOP:
 		break;

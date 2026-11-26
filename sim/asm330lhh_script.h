@@ -21,10 +21,11 @@
  *	parity			  the next FIFO word has a bad tag parity
  *	stuck ms		  INT2 stays low for ms
  *	freeze ms		  no new samples for ms
+ *	selftest ug mdps	  offset the self-test adds on each axis
  *	loop			  start again from the first line
  *
- * Numbers are decimal; motion and temp take a leading minus sign. "#"
- * starts a comment; blank lines are ignored.
+ * Numbers are decimal; motion, temp and selftest take a leading minus
+ * sign. "#" starts a comment; blank lines are ignored.
  */
 
 #ifndef ASM330LHH_SCRIPT_H
@@ -53,6 +54,7 @@ enum sim_cmd {
 	SIM_CMD_PARITY,
 	SIM_CMD_STUCK,
 	SIM_CMD_FREEZE,
+	SIM_CMD_SELFTEST,
 	SIM_CMD_LOOP,
 };
 

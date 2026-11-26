@@ -108,6 +108,9 @@ test_parse_errors(void)
 		{ "0 nack 99999999999\n", EINVAL, 1 },
 		{ "0 power 1\n", EINVAL, 1 },
 		{ "0 parity 1\n", EINVAL, 1 },
+		{ "0 selftest 1\n", EINVAL, 1 },
+		{ "0 selftest 32000001 0\n", EINVAL, 1 },
+		{ "0 selftest 0 -8000001\n", EINVAL, 1 },
 		{ "power\n", EINVAL, 1 },
 		{ "0\n", EINVAL, 1 },
 		{ "0 temp 1\n0 loop\n", EINVAL, 2 },
@@ -234,6 +237,31 @@ test_run_faults(void)
 	T_ASSERT(sim_script_done(&sc));
 }
 
+/* The selftest line sets the offset the self-test adds, signed. */
+static void
+test_run_selftest(void)
+{
+	static const char text[] = "0 selftest 10000 -20000\n"
+				   "5 selftest -32000000 8000000\n";
+	size_t bad;
+
+	if (!T_EQ_U32(parse(text, &bad), 0))
+		return;
+	T_EQ_U32(sc.line[0].cmd, SIM_CMD_SELFTEST);
+	sim_init(&sim);
+	T_EQ_I64(sim.st_accel_ug, SIM_ST_ACCEL_UG);
+	T_EQ_I64(sim.st_gyro_mdps, SIM_ST_GYRO_MDPS);
+	sim_script_start(&sc, &sim);
+	T_EQ_U32(sim_script_run(&sc, &sim), 1);
+	T_EQ_I64(sim.st_accel_ug, 10000);
+	T_EQ_I64(sim.st_gyro_mdps, -20000);
+	advance_ms(5);
+	T_EQ_U32(sim_script_run(&sc, &sim), 1);
+	T_EQ_I64(sim.st_accel_ug, -32000000);
+	T_EQ_I64(sim.st_gyro_mdps, 8000000);
+	T_ASSERT(sim_script_done(&sc));
+}
+
 /* A fault period still running keeps the script from being done. */
 static void
 test_done_waits_for_periods(void)
@@ -310,6 +338,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_empty),
 	T_CASE(test_run_motion),
 	T_CASE(test_run_faults),
+	T_CASE(test_run_selftest),
 	T_CASE(test_done_waits_for_periods),
 	T_CASE(test_loop),
 	T_CASE(test_drives_sim),
