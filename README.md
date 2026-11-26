@@ -16,8 +16,10 @@ Raspberry Pi 4 Model B with the MikroElektronika 6DOF IMU 15 Click.
 
 ## Status
 
-Early development. The driver is not usable yet. Options, file names and
-the source layout will change without notice until the first release.
+Early development. The driver serves `/dev/imu0` from a simulated
+ASM330LHH built into it; it has not run on the real sensor yet. Options,
+file names and the source layout will change without notice until the
+first release.
 
 ## Planned supported hardware
 
@@ -37,6 +39,28 @@ and BSP build each release was tested with. The wiring is in
 See [docs/build.md](docs/build.md). You need your own QNX SDP 8.0
 installation: this repository contains no QNX SDP files, and releases
 are source only.
+
+## Quick start
+
+With nothing wired, run the driver on its simulated sensor and read a
+few records. As root on the target (the driver drops to the user given
+with `-U` once `/dev/imu0` is attached):
+
+```sh
+./imu-asm330lhh -b sim -U <uid>:<gid> &
+./imu-cat -n 4
+```
+
+```
+1.992625000        417 gyro  -        +0.000 +0.000 +0.000 dps
+1.992625000        418 accel -        +0.000000 +0.000000 +1.000034 g
+2.002225000        419 gyro  -        +0.000 +0.000 +0.000 dps
+2.002225000        420 accel -        +0.000000 +0.000000 +1.000034 g
+```
+
+Each line is the sensor time in seconds, the sequence number, the
+kind, the flags and the values. [docs/usage.md](docs/usage.md) describes
+the options, the record format, the `devctl()` commands and `imu-cat`.
 
 ## Licence and provenance
 

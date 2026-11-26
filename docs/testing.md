@@ -7,7 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 The driver is tested at two levels: host tests on the build machine,
 against a simulated ASM330LHH, and checks on the Raspberry Pi 4 with
-the check tool `imu-check`. Each check below says what passes.
+the check tool `imu-check` and the client `imu-cat`. Each check below
+says what passes.
 
 ## Host tests
 
@@ -33,7 +34,43 @@ with status 0.
 They cover the unit conversions, the adapter to ST's register driver,
 the simulated chip itself, the bring-up, reconfiguration, shutdown and
 self-test sequences, the FIFO drain and the decoding of FIFO words into
-timestamped records, and the record ring.
+timestamped records, the record ring, the simulated backend that
+`-b sim` uses, and the driver's options.
+
+## /dev/imu0 on the simulated sensor
+
+These checks run the whole driver on the Pi with nothing wired: the
+resource manager, the chip thread and the FIFO path, with the simulated
+sensor in place of the I2C bus (`-b sim`). Copy `imu-asm330lhh` and
+`imu-cat` to the Pi and make them executable. Start the driver as root
+with a control file, dropping to a normal user, and note its pid:
+
+```sh
+./imu-asm330lhh -b sim -c ./ctl -U <uid>:<gid> &
+```
+
+Run `imu-cat` as that user unless the table says root. "Summary" is the
+line `imu-cat` prints at the end.
+
+| Check | Pass |
+|---|---|
+| `ls -l /dev/imu0` | `crw-r--r--`, owner `root root`; `pidin` shows the driver's threads with the `-U` user |
+| `imu-cat -n 20` | 20 records, accelerometer and gyroscope alternating; accelerometer about (0, 0, +1) g, gyroscope about 0 dps; summary: seq gaps 0, times not increasing 0 |
+| `imu-cat -k temp -n 3` | three temperature records, about 25 °C |
+| three `imu-cat -n 3000` at once, one of them with `-b`; one of the others stopped (`kill -STOP`) for longer than the ring holds, then resumed (`kill -CONT`) | the stopped one: `LOST 1` and one seq gap in its summary; the other two: `LOST 0`, seq gaps 0. The `-b` one counts select wake-ups |
+| `imu-cat -i`, `imu-cat -s`, `imu-cat -t` | the set-up, counters and the sensor time are printed, exit status 0; state `RUN`, `i2c_errors 0` |
+| as root: `imu-cat -C 208,8,1000,60` while an `imu-cat -n 400` reads | `set-up changed`; the reader's first record after it carries `CONFIG`, later accelerometer records are 1/208 s apart; `imu-cat -i` shows the new set-up |
+| `imu-cat -C 26,2,125,10` as the normal user | `SET_CONFIG: Operation not permitted` |
+| as root: `imu-cat -C 100,4,500,30` | `SET_CONFIG: Invalid argument` |
+| as root: `imu-cat -S` while an `imu-cat -n 1500` reads | both sensors `pass`, exit status 0; the reader's first record after it carries `LOST` and `CONFIG` |
+| `echo "0 selftest 10000 10000" > ctl`, wait two seconds, as root `imu-cat -S` | both sensors `FAIL`, exit status 1. Afterwards `echo "0 selftest 500000 300000" > ctl` makes it pass again |
+| `imu-cat -S` as the normal user | `SELFTEST: Operation not permitted` |
+| two `imu-cat -S` as root at once | one passes, the other gets `SELFTEST: Resource busy` |
+| `echo "0 freeze 60000" > ctl`, wait two seconds, `timeout 2 imu-cat` | returns after the timeout with 0 records: the blocked read was unblocked |
+| SIGTERM to the driver (`kill <pid>`) with three readers blocked (after a `freeze`), one with `-b` | blocking readers: `read: No such device`; the `-b` one returns too; `/dev/imu0` is gone; the driver exits with status 0 |
+
+The tests do not depend on timing: the rates come from the simulated
+sensor's own clock, which follows the system clock.
 
 ## The Pi before the Click is wired
 
