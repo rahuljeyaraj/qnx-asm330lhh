@@ -23,5 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FIFO drain, decoding into timestamped records, and a record ring with
   a position per reader, tested against the simulated ASM330LHH.
   `/dev/imu0` does not use them yet.
+- QNX platform layer: I2C transfers through the QNX I2C framework, the
+  INT2 pin through `rpi_gpio`, and the timers and events the driver
+  waits for. The build now needs `RPI_GPIO_INC`; see `docs/build.md`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
