@@ -20,5 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sensor bring-up, reconfiguration, shutdown and self-test sequences,
   tested against a simulated ASM330LHH. `/dev/imu0` does not use them
   yet.
+- FIFO drain, decoding into timestamped records, and a record ring with
+  a position per reader, tested against the simulated ASM330LHH.
+  `/dev/imu0` does not use them yet.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
