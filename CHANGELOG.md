@@ -26,5 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - QNX platform layer: I2C transfers through the QNX I2C framework, the
   INT2 pin through `rpi_gpio`, and the timers and events the driver
   waits for. The build now needs `RPI_GPIO_INC`; see `docs/build.md`.
+- `imu-check`, a tool for the Pi that checks the I2C bus, the chip's
+  registers and the INT2 pin, before and after the sensor is wired.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
