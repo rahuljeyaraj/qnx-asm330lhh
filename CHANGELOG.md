@@ -32,5 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/testing.md`.
 - `include/imu.h`: the driver info, counters and time sync structures
   and the `DCMD_IMU_*` devctl commands.
+- Driver options for the sensor set-up, the device, the user to run as
+  and the backend; `use imu-asm330lhh` lists them.
+- `/dev/imu0` serves records: blocking and non-blocking `read()`,
+  `select()`, several readers with their own positions, and the devctl
+  commands for info, set-up, self-test, counters and time sync.
+- `-b sim`: the driver runs on a simulated ASM330LHH, with a script and
+  a control file for motions and faults, for testing without the
+  sensor.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
