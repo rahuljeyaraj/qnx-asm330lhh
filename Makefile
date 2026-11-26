@@ -25,7 +25,8 @@ USEMSG	= usemsg
 #         tests. ST's register driver in st/ and the simulated chip in
 #         sim/ are portable too.
 QNX_SRCS = src/imu_main.c src/imu_resmgr.c
-PORT_SRCS = src/imu_part.c src/imu_st.c src/imu_core.c src/imu_fifo.c
+PORT_SRCS = src/imu_part.c src/imu_st.c src/imu_core.c src/imu_fifo.c \
+    src/imu_ring.c
 ST_SRCS	= st/asm330lhh_reg.c
 SIM_SRCS = sim/asm330lhh_sim.c sim/asm330lhh_script.c
 
