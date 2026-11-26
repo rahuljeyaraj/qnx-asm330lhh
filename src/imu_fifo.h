@@ -162,4 +162,12 @@ size_t imu_fifo_word(struct imu_fifo *f, const uint8_t w[IMU_FIFO_WORD_LEN],
 size_t imu_fifo_flush(struct imu_fifo *f,
     struct imu_record out[IMU_FIFO_OUT_MAX]);
 
+/*
+ * The sensor time, in the time base of the records, of a timestamp
+ * counter value read now (TIMESTAMP0..3) during the current run. The
+ * counter only counts up from the last value the decoder saw, so a
+ * smaller value means it wrapped once. Changes nothing.
+ */
+uint64_t imu_fifo_time_ns(const struct imu_fifo *f, uint32_t ticks);
+
 #endif /* IMU_FIFO_H */
