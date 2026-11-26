@@ -204,6 +204,16 @@ imu_fifo_flush(struct imu_fifo *f, struct imu_record out[IMU_FIFO_OUT_MAX])
 	return (release(f, out));
 }
 
+uint64_t
+imu_fifo_time_ns(const struct imu_fifo *f, uint32_t ticks)
+{
+	int64_t t;
+
+	t = f->ns_base +
+	    (int64_t)imu_ts_ns(imu_ts_unwrap(f->ticks, ticks), f->s.freq_fine);
+	return (t > 0 ? (uint64_t)t : 0);
+}
+
 size_t
 imu_fifo_lost(struct imu_fifo *f, struct imu_record out[IMU_FIFO_OUT_MAX])
 {

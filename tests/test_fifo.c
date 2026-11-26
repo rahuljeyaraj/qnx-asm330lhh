@@ -656,6 +656,43 @@ test_restart_offset(void)
 }
 
 /*
+ * A counter value read now maps to the records' time base: after a
+ * restart offset, across a wrap of the 32-bit counter, and before the
+ * first word of a run.
+ */
+static void
+test_time_now(void)
+{
+	struct imu_fifo_setup s = base_setup();
+
+	fresh();
+	imu_fifo_now(&f, 5000000000ULL);
+	word_ts(0, 40000);
+	word_gyro(0);
+	T_EQ_U64(imu_fifo_time_ns(&f, 40010), 40010ULL * NS_PER_TICK);
+
+	/* The restart of test_restart_offset: the base moved to +2 s. */
+	on_at(&s, 100);
+	s.on_host_ns = 7000000000ULL;
+	imu_fifo_setup(&f, &s);
+	T_EQ_U64(imu_fifo_time_ns(&f, 100), 3000000000ULL);
+	imu_fifo_now(&f, 7100000000ULL);
+	word_ts(0, 100 + SLOT_TICKS);
+	word_gyro(0);
+	T_EQ_U64(imu_fifo_time_ns(&f, 100 + SLOT_TICKS + 10),
+	    out[1].t_ns + 10 * NS_PER_TICK);
+
+	/* Near the top of the counter, a small value has wrapped. */
+	on_at(&s, 0xfffffff0u);
+	fresh_with(&s);
+	word_ts(0, 0xfffffff8u);
+	word_gyro(0);
+	T_EQ_U64(imu_fifo_time_ns(&f, 8), (0x100000000ULL + 8) * NS_PER_TICK);
+	T_EQ_U64(imu_fifo_time_ns(&f, 0xfffffffcu),
+	    0xfffffffcULL * NS_PER_TICK);
+}
+
+/*
  * A reconfiguration keeps the counter: times go on unchanged, the slot
  * time follows the new rate, and the first record is flagged.
  */
@@ -852,6 +889,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_lost),
 	T_CASE(test_lost_timed_back),
 	T_CASE(test_restart_offset),
+	T_CASE(test_time_now),
 	T_CASE(test_reconfig_continues),
 	T_CASE(test_setup_between_runs),
 	T_CASE(test_restart_from_latest),
