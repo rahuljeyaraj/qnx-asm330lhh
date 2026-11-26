@@ -62,6 +62,15 @@ static struct env {
 	uint32_t drain_calls;
 	uint8_t drain_ctrl1, drain_ctrl2; /* chip registers at the last drain */
 	size_t drain_level;		  /* FIFO words at the last drain */
+
+	/*
+	 * After bump_after accelerometer reads with its self-test on, the
+	 * accelerometer input moves by bump_ug on every axis, so the five
+	 * samples the core adds up are not all the same.
+	 */
+	uint32_t bump_after;
+	int32_t bump_ug;
+	uint32_t st_xl_reads;
 } e;
 
 static struct imu_core core;
@@ -111,6 +120,18 @@ bus_read(void *arg, uint8_t reg, uint8_t *buf, size_t len)
 	xfer_pre();
 	err = fail_errno(sim_read(&e.sim, reg, buf, len));
 	e.reads[reg]++;
+	if (err == 0 && reg == SIM_REG_OUTX_L_A && e.bump_after != 0 &&
+	    (e.sim.reg[SIM_REG_CTRL5_C] & 3) == 1 &&
+	    ++e.st_xl_reads == e.bump_after) {
+		int32_t a[3], g[3];
+		size_t k;
+
+		for (k = 0; k < 3; k++) {
+			a[k] = e.sim.accel_ug[k] + e.bump_ug;
+			g[k] = e.sim.gyro_mdps[k];
+		}
+		sim_set_motion(&e.sim, a, g);
+	}
 	if (err != 0) {
 		e.fail_reg = reg;
 		e.fail_write = false;
@@ -1200,6 +1221,42 @@ test_selftest_fail_values(void)
 }
 
 /*
+ * The change is the mean of five samples times the sensitivity, rounded to
+ * the nearest micro-g, whatever its sign. At +-4 g (122 ug/LSB) the
+ * simulator gives 4098 LSB for 500 mg. One LSB more (or less) on the last
+ * four of the five samples makes the mean 4098.8 LSB, 500053.6 ug: 500054
+ * when rounded, 500053 when cut off.
+ */
+static void
+test_selftest_rounding(void)
+{
+	static const int32_t sign[2] = { 1, -1 };
+	static const int32_t zero[3] = { 0, 0, 0 };
+	struct imu_config c = dflt();
+	struct imu_selftest r;
+	size_t i, k;
+
+	for (i = 0; i < 2; i++) {
+		fresh();
+		/* No gravity, so every axis starts from 0 LSB. */
+		sim_set_motion(&e.sim, zero, zero);
+		T_EQ_U32(imu_core_start(&core, &c), 0);
+		sim_set_selftest_delta(&e.sim, sign[i] * SIM_ST_ACCEL_UG,
+		    SIM_ST_GYRO_MDPS);
+		/* Read 1 is discarded, read 2 is the first one added up. */
+		e.bump_after = 2;
+		e.bump_ug = sign[i] * 122;
+		T_EQ_U32(imu_core_selftest(&core, &r), 0);
+		T_EQ_U32(e.st_xl_reads, 1 + 5);
+		T_EQ_U32(r.accel.result, IMU_SELFTEST_PASS);
+		for (k = 0; k < 3; k++)
+			if (!T_EQ_I64(r.accel.delta[k], 500054))
+				t_diag("sign %d, axis %zu", (int)sign[i], k);
+		no_rules("selftest rounding");
+	}
+}
+
+/*
  * A transfer that fails anywhere in the self-test makes the call fail
  * with that error and marks the sensor being tested; the chip can be
  * brought back with a re-init either way.
@@ -1290,6 +1347,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_selftest_pass),
 	T_CASE(test_selftest_limits),
 	T_CASE(test_selftest_fail_values),
+	T_CASE(test_selftest_rounding),
 	T_CASE(test_selftest_nack),
 	T_CASE(test_selftest_no_data),
 };
