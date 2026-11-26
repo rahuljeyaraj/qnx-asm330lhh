@@ -34,10 +34,12 @@ make RPI_GPIO_INC=<rpi-gpio>/resmgr/public
 SDP's `make` on the `PATH`. `RPI_GPIO_INC` names the directory that holds
 `sys/rpi_gpio.h`. Without either, `make` stops and says what is missing.
 
-The result is `build/aarch64le/imu-asm330lhh`. The build copies the
-usage text into the binary, so `use imu-asm330lhh` on the target lists
-the options. `make clean` removes `build/`, and `make help` lists the
-targets.
+The result is `build/aarch64le/imu-asm330lhh`, and the check tool
+`build/aarch64le/imu-check` for the Pi (see
+[hardware-setup.md](hardware-setup.md) and [testing.md](testing.md)).
+The build copies the usage text into the driver, so `use imu-asm330lhh`
+on the target lists the options. `make clean` removes `build/`, and
+`make help` lists the targets.
 
 ## Run the host tests
 

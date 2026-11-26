@@ -28,5 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waits for. The build now needs `RPI_GPIO_INC`; see `docs/build.md`.
 - `imu-check`, a tool for the Pi that checks the I2C bus, the chip's
   registers and the INT2 pin, before and after the sensor is wired.
+- Wiring and test descriptions in `docs/hardware-setup.md` and
+  `docs/testing.md`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
