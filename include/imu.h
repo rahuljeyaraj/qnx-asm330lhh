@@ -63,4 +63,23 @@ struct imu_config {
 	uint32_t ts_decimation; /* time slots per timestamp word: 1, 8, 32 */
 };
 
+/* Self-test results (imu_selftest_sensor.result). */
+#define IMU_SELFTEST_PASS  1 /* every axis inside the datasheet limits */
+#define IMU_SELFTEST_FAIL  2 /* an axis outside the limits */
+#define IMU_SELFTEST_ERROR 3 /* the test could not run; see .error */
+
+/* Result for one sensor: how much each axis moved with self-test on. */
+struct imu_selftest_sensor {
+	uint32_t result;
+	int32_t error;	  /* errno when result is IMU_SELFTEST_ERROR */
+	int32_t delta[3]; /* |self-test on - off|: ug (accelerometer), mdps
+			   * (gyroscope) */
+};
+
+struct imu_selftest {
+	uint32_t size; /* sizeof(struct imu_selftest) */
+	struct imu_selftest_sensor accel;
+	struct imu_selftest_sensor gyro;
+};
+
 #endif /* IMU_H */
