@@ -19,7 +19,10 @@ so the rest runs on the build machine against a simulated sensor.
 ```
   clients of /dev/imu0                          (resource manager: later)
   ---------------------------------------------------------------------
-  src/imu_core.c    bring-up, reconfiguration, shutdown, self-test
+  src/imu_ring.c    the record ring, one position per reader
+  src/imu_core.c    bring-up, reconfiguration, shutdown, self-test,
+                    FIFO drain
+  src/imu_fifo.c    FIFO word decoder: tags, time slots, timestamps, units
   src/imu_part.c    the part's rates, full scales and unit conversions
   src/imu_st.c      adapter that lets ST's driver use our bus operations
   st/asm330lhh_reg.c  ST's register driver, kept as ST publishes it
@@ -50,18 +53,23 @@ so the rest runs on the build machine against a simulated sensor.
 thread-safe, and every call blocks for as long as the chip needs, up to
 about a tenth of a second.
 
-The core does not read the FIFO. The code around it passes two hooks:
+The code around it passes three hooks:
 
 - **interrupt hook**: arms the interrupt event for the INT2 pin. The core
   calls it before it tells the chip to drive INT2, so no edge can be
   missed.
-- **drain hook**: reads the FIFO empty and hands the words on. The core
-  calls it where the words already in the FIFO must not be lost.
+- **drain hook**: drains the FIFO (normally by calling the core's own
+  drain, below). The core calls it where the words already in the FIFO
+  must not be lost.
+- **records hook**: takes the records the drain decodes. This is where
+  the code around the core takes the ring lock and appends them.
 
-It keeps what the FIFO decoder needs: the timestamp counter values after
-which each sensor has settled, the correction INTERNAL_FREQ_FINE, the
-time on the host clock when the sensors came on, and the flags the first
-record after a sequence must carry.
+Each time the sensors come on, the core tells the FIFO decoder what it
+needs: the full scales, the time from one sample to the next, the
+correction INTERNAL_FREQ_FINE, the timestamp counter values when the
+sensors came on and after which each one has settled, the time on the
+host clock, whether the counter was reset, and the flags the first record
+must carry.
 
 ### Bring-up
 
@@ -140,6 +148,74 @@ The chip must be held still. Afterwards the core resets the chip and runs
 the whole bring-up again. The result for each sensor is pass, fail or
 error, with the change per axis in micro-g or milli-degrees per second.
 
+## The FIFO path
+
+### Drain
+
+The FIFO holds 512 words of seven bytes: a tag byte and six data bytes
+(AN5296 §7). The drain reads FIFO_STATUS1 and FIFO_STATUS2 together for
+the number of unread words and the flags, then reads up to the burst size
+(32 words unless set otherwise) in one transfer: a read of the output
+registers wraps from the last one back to the first, so many words come
+in one read (AN5296 §4.7.1). The limit keeps other devices on the bus
+from waiting long.
+
+The FIFO threshold on INT2 is a level, and only its rising edges reach
+the driver. If the driver stopped reading while the line was still high,
+no edge would come again. So a drain goes on until a status read shows
+the watermark flag clear and every word that status counted has been
+read. While the sensors run it does at most four bursts and then asks to
+be called again, so a fast stream cannot hold the chip thread. With the
+sensors off (inside a reconfiguration or the self-test) it reads the FIFO
+empty.
+
+An overrun (FIFO_OVR_LATCHED or FIFO_OVR_IA, AN5296 §7.2.8) is counted,
+and the next record gets `IMU_REC_LOST`.
+
+### Words to records
+
+`src/imu_fifo.c` decodes each word on its own; it does no I/O.
+
+- The tag's number of 1 bits must be even (AN5296 §7.2.9); a word that
+  fails, or that names a sensor the driver does not batch, is dropped and
+  counted.
+- TAG_CNT, two bits in the tag, steps once per time slot: once per batch
+  event of the main sensors (AN5296 §7.4). All words of one slot share a
+  sample time.
+- A timestamp word gives the 32-bit counter for its slot (AN5296 Table
+  44). The decoder extends it to 64 bits across the wrap and converts it
+  to nanoseconds with the INTERNAL_FREQ_FINE correction (AN5296 §6).
+- A slot without a timestamp word (with one every 8 or 32 slots) is
+  timed from the last one, one sample period per slot, and its records get
+  `IMU_REC_T_EST`. One sample period is six counter ticks per unit of the
+  ODR coefficient (AN5296 §6).
+- The documents do not say whether the timestamp word comes before or
+  after the data words of its slot. A data word whose slot time is not
+  known yet is held until the timestamp word of its slot or the next slot
+  arrives; the drain hands on what is still held when it has read every
+  word the status counted.
+- After an overrun an unknown number of slots is missing. Words before
+  the next timestamp word are held and timed back from it.
+- The values: accelerometer in micro-g, gyroscope in milli-degrees per
+  second, temperature in milli-degrees Celsius, using the sensitivities
+  of datasheet Table 3 and the temperature scale of Table 4. The record
+  also keeps the raw chip output.
+- Samples taken within 35 ms (accelerometer) or 70 ms (gyroscope) of
+  turn-on get `IMU_REC_SETTLING`.
+- Time only goes up for each kind of record. A bring-up resets the
+  counter, so the decoder moves its time base: the sensors came on at the
+  last record's time plus the host time that has passed. A
+  reconfiguration does not reset the counter, and time just goes on.
+
+### The ring
+
+`src/imu_ring.c` keeps the newest records, a power of two of them. The
+chip thread appends; each reader (an open file descriptor) has its own
+position and starts at the newest record. A reader that falls more than a
+ring behind loses only its own oldest records: it moves on to the oldest
+record still there, and that record carries `IMU_REC_LOST` in its copy.
+The ring has no lock of its own; the caller holds one around each call.
+
 ## Tests
 
 `make check` builds the tests with the host compiler and runs them. The
@@ -147,3 +223,14 @@ core tests run every sequence against the simulated sensor: the exact
 register writes, no rule violation, a failed transfer at every point of
 every sequence, a power loss, every allowed data rate and full scale, and
 the self-test inside, outside and at the edge of its limits.
+
+The FIFO tests decode hand-made words: the tag and timestamp examples of
+AN5296, both orders of the words in a slot, bad words, the counter wrap,
+INTERNAL_FREQ_FINE, timestamp decimation, settling, overruns and the time
+base across a re-init. The ring tests run several readers at different
+speeds. End-to-end tests stream from the simulated sensor and drain on
+each rising edge of INT2, with the timestamp word first and last in its
+slot: every sample comes out once, on the simulator's slot times, and the
+line is low after every drain. They also cover a stuck INT2 found by a
+periodic check, burst sizes, an overrun, a re-init, a reconfiguration and
+the self-test in the middle of a stream.
