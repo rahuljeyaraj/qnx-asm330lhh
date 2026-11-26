@@ -144,6 +144,15 @@ int imu_core_reconfig(struct imu_core *core, const struct imu_config *cfg);
 int imu_core_stop(struct imu_core *core);
 
 /*
+ * Runs the accelerometer and gyroscope self-tests (AN5296 §9) and brings
+ * the chip back up with the current set-up. Fills res with a result for
+ * each sensor. Returns 0 if both tests ran (whatever they found), else
+ * the first errno, so the caller can start recovery. The first record
+ * afterwards gets IMU_REC_CONFIG | IMU_REC_LOST.
+ */
+int imu_core_selftest(struct imu_core *core, struct imu_selftest *res);
+
+/*
  * Compares the control registers with what the core wrote. Sets *match
  * to false if the chip lost its set-up (reset, brown-out). Two reads.
  * EINVAL if the sensors are not running.

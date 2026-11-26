@@ -39,6 +39,36 @@
 #define WATERMARK_MAX 511
 
 /*
+ * Self-test (AN5296 §9). The registers are those of Figures 25 and 26:
+ * the sensor under test at 52 Hz and +-4 g (accelerometer) or 208 Hz and
+ * +-2000 dps (gyroscope), BDU and IF_INC on, DEVICE_CONF set, everything
+ * else zero. After the 100 ms the figures wait, one sample is discarded
+ * and five are averaged, once with the self-test off and once with it on.
+ */
+#define ST_CTRL1_XL_RUN	  0x38
+#define ST_CTRL2_G_RUN	  0x5c
+#define ST_CTRL3_C	  0x44
+#define ST_CTRL9_XL	  0x02
+#define ST_SETTLE_US	  100000
+#define ST_SAMPLES	  5
+#define ST_POLL_US	  1000
+#define ST_POLL_MAX	  100
+#define ST_ACCEL_FS_G	  4
+#define ST_GYRO_FS_DPS	  2000
+#define ST_CTRL4_FIRST	  ASM330LHH_CTRL4_C
+#define ST_CTRL4_TO_CTRL8 5 /* CTRL4_C, CTRL5_C, CTRL6_C, CTRL7_G, CTRL8_XL */
+
+/*
+ * Limits of the change in the output with self-test on (ASM330LHH
+ * datasheet, Table 3): 40 to 1700 mg for the accelerometer at any full
+ * scale; 150 to 700 dps for the gyroscope at +-2000 dps.
+ */
+#define ST_ACCEL_MIN_UG	 40000
+#define ST_ACCEL_MAX_UG	 1700000
+#define ST_GYRO_MIN_MDPS 150000
+#define ST_GYRO_MAX_MDPS 700000
+
+/*
  * Runs an ST function; on failure returns the errno of the transfer that
  * failed (imu_st.h).
  */
@@ -528,4 +558,250 @@ imu_core_time_now(struct imu_core *c, uint32_t *ticks)
 {
 	ST_TRY(c, asm330lhh_timestamp_raw_get(&c->st.ctx, ticks));
 	return (0);
+}
+
+/*
+ * Self-test (design section 7).
+ */
+
+/*
+ * Takes the FIFO out of use: bypass mode, nothing batched. The self-test
+ * runs the accelerometer at 52 Hz, and a batch rate above the data rate
+ * is not allowed (AN5296 §7.4); the figures of AN5296 §9 assume the reset
+ * values of the FIFO registers. The bring-up that follows sets the FIFO
+ * up again.
+ */
+static int
+fifo_off(struct imu_core *c)
+{
+	int err;
+
+	err = write_u8(c, ASM330LHH_FIFO_CTRL3, 0);
+	if (err != 0)
+		return (err);
+	return (write_u8(c, ASM330LHH_FIFO_CTRL4, 0));
+}
+
+/* Waits until STATUS_REG shows a new sample: XLDA, or GDA for the gyro. */
+static int
+st_wait_sample(struct imu_core *c, bool gyro)
+{
+	asm330lhh_status_reg_t status;
+	int i;
+
+	for (i = 0; i < ST_POLL_MAX; i++) {
+		ST_TRY(c, asm330lhh_status_reg_get(&c->st.ctx, &status));
+		if ((gyro ? status.gda : status.xlda) != 0)
+			return (0);
+		delay_us(c, ST_POLL_US);
+	}
+	return (ETIMEDOUT);
+}
+
+/* Waits for a sample and reads it. Reading clears the data-ready bit. */
+static int
+st_read_sample(struct imu_core *c, bool gyro, int16_t raw[3])
+{
+	int err;
+
+	err = st_wait_sample(c, gyro);
+	if (err != 0)
+		return (err);
+	if (gyro)
+		ST_TRY(c, asm330lhh_angular_rate_raw_get(&c->st.ctx, raw));
+	else
+		ST_TRY(c, asm330lhh_acceleration_raw_get(&c->st.ctx, raw));
+	return (0);
+}
+
+/* Discards one sample, then adds up ST_SAMPLES more, axis by axis. */
+static int
+st_sum_samples(struct imu_core *c, bool gyro, int32_t sum[3])
+{
+	int16_t raw[3];
+	int err, i, k;
+
+	err = st_read_sample(c, gyro, raw);
+	if (err != 0)
+		return (err);
+	for (k = 0; k < 3; k++)
+		sum[k] = 0;
+	for (i = 0; i < ST_SAMPLES; i++) {
+		err = st_read_sample(c, gyro, raw);
+		if (err != 0)
+			return (err);
+		for (k = 0; k < 3; k++)
+			sum[k] += raw[k];
+	}
+	return (0);
+}
+
+/*
+ * Sets the registers of Figure 25 or 26 and turns the sensor under test
+ * on. The figures list the sensor registers first; here the sensor goes on
+ * last, after DEVICE_CONF is set, which the chip requires (ASM330LHH
+ * datasheet, CTRL9_XL).
+ */
+static int
+st_prepare(struct imu_core *c, bool gyro)
+{
+	uint8_t zeros[ST_CTRL4_TO_CTRL8] = { 0 };
+	int err;
+
+	err = write_u8(c, ASM330LHH_CTRL9_XL, ST_CTRL9_XL);
+	if (err == 0)
+		err = write_u8(c, ASM330LHH_CTRL3_C, ST_CTRL3_C);
+	if (err == 0)
+		ST_TRY(c,
+		    asm330lhh_write_reg(&c->st.ctx, ST_CTRL4_FIRST, zeros,
+			sizeof(zeros)));
+	if (err == 0)
+		err = write_u8(c, ASM330LHH_CTRL10_C, 0);
+	if (err == 0)
+		err = write_u8(c, gyro ? ASM330LHH_CTRL1_XL : ASM330LHH_CTRL2_G,
+		    0);
+	if (err == 0)
+		err = write_u8(c, gyro ? ASM330LHH_CTRL2_G : ASM330LHH_CTRL1_XL,
+		    gyro ? ST_CTRL2_G_RUN : ST_CTRL1_XL_RUN);
+	return (err);
+}
+
+/* Sets the self-test of one sensor to positive or off. */
+static int
+st_set(struct imu_core *c, bool gyro, bool on)
+{
+	if (gyro)
+		ST_TRY(c,
+		    asm330lhh_gy_self_test_set(&c->st.ctx,
+			on ? ASM330LHH_GY_ST_POSITIVE :
+			     ASM330LHH_GY_ST_DISABLE));
+	else
+		ST_TRY(c,
+		    asm330lhh_xl_self_test_set(&c->st.ctx,
+			on ? ASM330LHH_XL_ST_POSITIVE :
+			     ASM330LHH_XL_ST_DISABLE));
+	return (0);
+}
+
+/*
+ * Measures one sensor: the sum of five samples with self-test off and
+ * with it on (positive sign). Always tries to switch the self-test and
+ * the sensor off again, and returns the first error.
+ */
+static int
+st_measure(struct imu_core *c, bool gyro, int32_t off[3], int32_t on[3])
+{
+	int err, err2;
+
+	err = st_prepare(c, gyro);
+	if (err == 0) {
+		delay_us(c, ST_SETTLE_US);
+		err = st_sum_samples(c, gyro, off);
+	}
+	if (err == 0)
+		err = st_set(c, gyro, true);
+	if (err == 0) {
+		delay_us(c, ST_SETTLE_US);
+		err = st_sum_samples(c, gyro, on);
+	}
+	err2 = st_set(c, gyro, false);
+	if (err == 0)
+		err = err2;
+	err2 = write_u8(c, gyro ? ASM330LHH_CTRL2_G : ASM330LHH_CTRL1_XL, 0);
+	if (err == 0)
+		err = err2;
+	return (err);
+}
+
+/*
+ * Turns the sums into the change per axis, in micro-g or milli-dps, and
+ * checks it against the limits. per_lsb is the sensitivity in micro-g or
+ * micro-dps per LSB; the sums cover ST_SAMPLES samples; the gyroscope's
+ * micro-dps are rounded to milli-dps.
+ */
+static void
+st_grade(bool gyro, uint32_t per_lsb, const int32_t off[3], const int32_t on[3],
+    struct imu_selftest_sensor *out)
+{
+	int64_t d, div, lo, hi;
+	int k;
+
+	div = ST_SAMPLES * (gyro ? 1000 : 1);
+	lo = gyro ? ST_GYRO_MIN_MDPS : ST_ACCEL_MIN_UG;
+	hi = gyro ? ST_GYRO_MAX_MDPS : ST_ACCEL_MAX_UG;
+	out->result = IMU_SELFTEST_PASS;
+	for (k = 0; k < 3; k++) {
+		d = on[k] - off[k];
+		if (d < 0)
+			d = -d;
+		d = (d * per_lsb + div / 2) / div;
+		out->delta[k] = (int32_t)d;
+		if (d < lo || d > hi)
+			out->result = IMU_SELFTEST_FAIL;
+	}
+}
+
+/* Runs the test of one sensor and stores its result. */
+static int
+st_one(struct imu_core *c, bool gyro, struct imu_selftest_sensor *out)
+{
+	const struct imu_fs *fs;
+	int32_t off[3], on[3];
+	int err;
+
+	memset(out, 0, sizeof(*out));
+	err = gyro ? imu_part_gyro_fs(c->part, ST_GYRO_FS_DPS, &fs) :
+		     imu_part_accel_fs(c->part, ST_ACCEL_FS_G, &fs);
+	if (err == 0)
+		err = st_measure(c, gyro, off, on);
+	if (err != 0) {
+		out->result = IMU_SELFTEST_ERROR;
+		out->error = err;
+		return (err);
+	}
+	st_grade(gyro, fs->per_lsb, off, on, out);
+	return (0);
+}
+
+int
+imu_core_selftest(struct imu_core *c, struct imu_selftest *res)
+{
+	struct imu_core_setup s;
+	int err, first;
+
+	if (c->cur.odr == NULL)
+		return (EINVAL);
+	s = c->cur;
+	memset(res, 0, sizeof(*res));
+	res->size = sizeof(*res);
+	first = 0;
+	c->running = false;
+
+	/*
+	 * Stop streaming and deliver what is in the FIFO, as a reconfig,
+	 * then take the FIFO out of use.
+	 */
+	err = power_down(c, true);
+	if (err == 0)
+		err = hook_drain(c);
+	if (err == 0)
+		err = fifo_off(c);
+	if (err != 0) {
+		res->gyro.result = res->accel.result = IMU_SELFTEST_ERROR;
+		res->gyro.error = res->accel.error = err;
+		first = err;
+	} else {
+		keep_first(&first, st_one(c, true, &res->gyro));
+		keep_first(&first, st_one(c, false, &res->accel));
+	}
+
+	/*
+	 * The tests changed most control registers. A reset and the whole
+	 * bring-up put the chip back (AN5296 §5.6).
+	 */
+	err = bringup(c, &s, false, false);
+	if (err == 0)
+		c->next_flags = IMU_REC_CONFIG | IMU_REC_LOST;
+	keep_first(&first, err);
+	return (first);
 }
