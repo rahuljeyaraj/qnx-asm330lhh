@@ -40,5 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-b sim`: the driver runs on a simulated ASM330LHH, with a script and
   a control file for motions and faults, for testing without the
   sensor.
+- `imu-cat`, a client that prints records and runs the devctl commands.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main

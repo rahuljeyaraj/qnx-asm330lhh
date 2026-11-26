@@ -4,9 +4,10 @@
 # Builds the resource manager imu-asm330lhh for QNX SDP 8.0 (aarch64le)
 # with qcc, and runs the host unit tests. See docs/build.md.
 #
-#   make          build build/aarch64le/imu-asm330lhh and the Pi check
-#                 tool imu-check (needs the SDP environment,
-#                 source <sdp>/qnxsdp-env.sh, and RPI_GPIO_INC)
+#   make          build build/aarch64le/imu-asm330lhh, the client imu-cat
+#                 and the Pi check tool imu-check (needs the SDP
+#                 environment, source <sdp>/qnxsdp-env.sh, and
+#                 RPI_GPIO_INC)
 #   make check    build and run the host tests (gcc, no SDP needed)
 #   make clean    remove build/
 #   make help     list the targets
@@ -15,6 +16,7 @@ NAME	= imu-asm330lhh
 OUT	= build/aarch64le
 TARGET	= $(OUT)/$(NAME)
 TOOL	= $(OUT)/imu-check
+CAT	= $(OUT)/imu-cat
 
 # Directory holding sys/rpi_gpio.h from QNX's rpi-gpio project
 # (<checkout>/resmgr/public). Required: the header is not in the SDP and
@@ -56,6 +58,8 @@ OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(ST_OBJS) $(SIM_OBJS)
 # The tool links the platform layer of the driver build and nothing
 # else: it talks to the chip through the bus operations directly.
 TOOL_OBJS = $(OUT)/imu-check.o $(OUT)/imu_qnx.o
+# The client needs only the public header, as an application would.
+CAT_OBJS = $(OUT)/imu-cat.o
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help
@@ -77,7 +81,7 @@ $(error $(RPI_GPIO_INC)/sys/rpi_gpio.h not found. RPI_GPIO_INC must name <checko
 endif
 endif
 
-all: $(TARGET) $(TOOL)
+all: $(TARGET) $(TOOL) $(CAT)
 
 $(TARGET): $(OBJS)
 	$(QCC) -o $@ $(OBJS) $(LDLIBS)
@@ -85,6 +89,14 @@ $(TARGET): $(OBJS)
 
 $(TOOL): $(TOOL_OBJS)
 	$(QCC) -o $@ $(TOOL_OBJS)
+
+$(CAT): $(CAT_OBJS)
+	$(QCC) -o $@ $(CAT_OBJS)
+	$(USEMSG) $@ tools/imu-cat.c
+
+$(OUT)/imu-cat.o: tools/imu-cat.c | $(OUT)
+	$(QCC) -O2 -g -Iinclude $(DEPFLAGS) -std=gnu11 -Wall -Wextra -Werror \
+	    -c -o $@ $<
 
 $(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -c -o $@ $<
@@ -112,7 +124,7 @@ clean:
 
 help:
 	@echo "Targets:"
-	@echo "  all    build $(TARGET) and $(TOOL)"
+	@echo "  all    build $(TARGET), $(CAT) and $(TOOL)"
 	@echo "         (default; needs the QNX SDP and RPI_GPIO_INC)"
 	@echo "  check  build and run the host tests (needs gcc)"
 	@echo "  clean  remove build/"
@@ -120,5 +132,5 @@ help:
 # Header dependencies from the last qcc build. Read only for qcc goals: on
 # Windows they hold drive-letter paths that other hosts' make rejects.
 ifneq ($(QCC_GOALS),)
--include $(OBJS:.o=.d) $(OUT)/imu-check.d
+-include $(OBJS:.o=.d) $(OUT)/imu-check.d $(OUT)/imu-cat.d
 endif
