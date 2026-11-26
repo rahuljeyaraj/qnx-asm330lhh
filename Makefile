@@ -35,14 +35,14 @@ USEMSG	= usemsg
 #         sim/ are portable too.
 QNX_SRCS = src/imu_main.c src/imu_qnx.c src/imu_resmgr.c
 PORT_SRCS = src/imu_part.c src/imu_st.c src/imu_core.c src/imu_fifo.c \
-    src/imu_ring.c
+    src/imu_ring.c src/imu_simdev.c
 ST_SRCS	= st/asm330lhh_reg.c
 SIM_SRCS = sim/asm330lhh_sim.c sim/asm330lhh_script.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror -I$(RPI_GPIO_INC)
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 
-COMMON_CFLAGS = -O2 -g -Iinclude -Ist $(DEPFLAGS)
+COMMON_CFLAGS = -O2 -g -Iinclude -Ist -Isim $(DEPFLAGS)
 # Header dependencies. qcc ignores a bare -MMD, so pass it to the
 # preprocessor directly, which also needs the object name (-MT).
 DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
