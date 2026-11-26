@@ -5,7 +5,8 @@
 # with qcc, and runs the host unit tests. See docs/build.md.
 #
 #   make          build build/aarch64le/imu-asm330lhh (needs the SDP
-#                 environment: source <sdp>/qnxsdp-env.sh)
+#                 environment, source <sdp>/qnxsdp-env.sh, and
+#                 RPI_GPIO_INC)
 #   make check    build and run the host tests (gcc, no SDP needed)
 #   make clean    remove build/
 #   make help     list the targets
@@ -14,23 +15,30 @@ NAME	= imu-asm330lhh
 OUT	= build/aarch64le
 TARGET	= $(OUT)/$(NAME)
 
+# Directory holding sys/rpi_gpio.h from QNX's rpi-gpio project
+# (<checkout>/resmgr/public). Required: the header is not in the SDP and
+# not in this repository.
+RPI_GPIO_INC ?=
+RPI_GPIO_URL = https://gitlab.com/qnx/projects/rpi-gpio
+
 QCC	= qcc -Vgcc_ntoaarch64le
 # Copies the #ifdef __USAGE text of a source file into the binary, for
 # "use imu-asm330lhh".
 USEMSG	= usemsg
 
 # Each source file is built with one of two flag sets:
-#   QNX   start-up, resource manager; QNX OS headers
+#   QNX   start-up, resource manager and QNX platform layer; QNX OS
+#         headers and rpi_gpio's header
 #   PORT  portable C99; only standard C headers, also built by the host
 #         tests. ST's register driver in st/ and the simulated chip in
 #         sim/ are portable too.
-QNX_SRCS = src/imu_main.c src/imu_resmgr.c
+QNX_SRCS = src/imu_main.c src/imu_qnx.c src/imu_resmgr.c
 PORT_SRCS = src/imu_part.c src/imu_st.c src/imu_core.c src/imu_fifo.c \
     src/imu_ring.c
 ST_SRCS	= st/asm330lhh_reg.c
 SIM_SRCS = sim/asm330lhh_sim.c sim/asm330lhh_script.c
 
-QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
+QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror -I$(RPI_GPIO_INC)
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 
 COMMON_CFLAGS = -O2 -g -Iinclude -Ist $(DEPFLAGS)
@@ -56,6 +64,12 @@ QCC_GOALS = $(filter-out check clean help,$(or $(MAKECMDGOALS),all))
 ifneq ($(QCC_GOALS),)
 ifeq ($(QNX_TARGET),)
 $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/build.md)
+endif
+ifeq ($(RPI_GPIO_INC),)
+$(error RPI_GPIO_INC is not set. Clone $(RPI_GPIO_URL) and pass RPI_GPIO_INC=<checkout>/resmgr/public; see docs/build.md)
+endif
+ifeq ($(wildcard $(RPI_GPIO_INC)/sys/rpi_gpio.h),)
+$(error $(RPI_GPIO_INC)/sys/rpi_gpio.h not found. RPI_GPIO_INC must name <checkout>/resmgr/public of $(RPI_GPIO_URL))
 endif
 endif
 
@@ -89,7 +103,7 @@ clean:
 help:
 	@echo "Targets:"
 	@echo "  all    build $(TARGET)"
-	@echo "         (default; needs the QNX SDP)"
+	@echo "         (default; needs the QNX SDP and RPI_GPIO_INC)"
 	@echo "  check  build and run the host tests (needs gcc)"
 	@echo "  clean  remove build/"
 
