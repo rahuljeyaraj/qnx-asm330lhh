@@ -29,7 +29,8 @@ the source layout will change without notice until the first release.
 | Sensor board | MikroElektronika 6DOF IMU 15 Click (MIKROE-4330) |
 
 Nothing in this table is tested yet. The table will list the SDP version
-and BSP build each release was tested with.
+and BSP build each release was tested with. The wiring is in
+[docs/hardware-setup.md](docs/hardware-setup.md).
 
 ## Building
 
