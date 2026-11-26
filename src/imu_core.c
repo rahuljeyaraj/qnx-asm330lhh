@@ -39,6 +39,19 @@
 #define WATERMARK_MAX 511
 
 /*
+ * The timestamp counter runs at 40 kHz and the data rates are the 6667 Hz
+ * base rate divided by the ODR coefficient (AN5296 §6), so one sample
+ * period is six ticks per unit of the coefficient.
+ */
+#define TICKS_PER_COEFF 6
+
+/* Bursts per drain while the sensors run (design: drain loop). */
+#define DRAIN_ROUNDS 4
+
+/* FIFO_STATUS1 and FIFO_STATUS2, read together. */
+#define FIFO_STATUS_LEN 2
+
+/*
  * Self-test (AN5296 §9). The registers are those of Figures 25 and 26:
  * the sensor under test at 52 Hz and +-4 g (accelerometer) or 208 Hz and
  * +-2000 dps (gyroscope), BDU and IF_INC on, DEVICE_CONF set, everything
@@ -152,6 +165,8 @@ imu_core_init(struct imu_core *c, const struct imu_part *part,
 	c->part = part;
 	if (hooks != NULL)
 		c->hooks = *hooks;
+	c->burst = IMU_BURST_DEFAULT;
+	imu_fifo_init(&c->fifo);
 }
 
 static int
@@ -317,6 +332,7 @@ sensors_on(struct imu_core *c, const struct imu_core_setup *s)
 	    asm330lhh_gy_data_rate_set(ctx, (asm330lhh_odr_g_t)s->odr->code));
 	c->on_host_ns = c->st.ops->now_ns(c->st.arg);
 	ST_TRY(c, asm330lhh_timestamp_raw_get(ctx, &ticks));
+	c->on_ticks = ticks;
 	c->xl_settle_end = ticks + XL_SETTLE_TICKS;
 	c->g_settle_end = ticks + G_SETTLE_TICKS;
 	return (0);
@@ -346,6 +362,58 @@ set_images(struct imu_core *c, const struct imu_core_setup *s)
 	memcpy(&c->exp_ctrl[1], &g, 1);
 	memcpy(&c->exp_ctrl[2], &ctrl3, 1);
 	memcpy(&c->exp_int2, &int2, 1);
+}
+
+/* Hands the collected records to the records hook. */
+static void
+deliver(struct imu_core *c)
+{
+	if (c->nrecs > 0 && c->hooks.records != NULL)
+		c->hooks.records(c->hooks.arg, c->recs, c->nrecs);
+	c->nrecs = 0;
+}
+
+/* Room for the records of one decoder call. */
+static struct imu_record *
+rec_room(struct imu_core *c)
+{
+	if (c->nrecs + IMU_FIFO_OUT_MAX > IMU_CORE_RECS)
+		deliver(c);
+	return (&c->recs[c->nrecs]);
+}
+
+/* Hands on the words the decoder still holds, with estimated times. */
+static void
+fifo_flush(struct imu_core *c)
+{
+	c->nrecs += imu_fifo_flush(&c->fifo, rec_room(c));
+	deliver(c);
+}
+
+/*
+ * Tells the decoder about the run that has just started. restart says
+ * whether the bring-up reset the timestamp counter. Words still held from
+ * the last run are handed on first, timed by the last run's set-up.
+ */
+static void
+fifo_begin(struct imu_core *c, bool restart)
+{
+	struct imu_fifo_setup fs;
+
+	fifo_flush(c);
+	memset(&fs, 0, sizeof(fs));
+	fs.accel_ug_per_lsb = c->cur.accel_fs->per_lsb;
+	fs.gyro_udps_per_lsb = c->cur.gyro_fs->per_lsb;
+	/* Both sensors are batched at the data rate: one slot per sample. */
+	fs.slot_ticks = TICKS_PER_COEFF * c->cur.odr->coeff;
+	fs.freq_fine = c->freq_fine;
+	fs.on_ticks = c->on_ticks;
+	fs.xl_settle_end = c->xl_settle_end;
+	fs.g_settle_end = c->g_settle_end;
+	fs.on_host_ns = c->on_host_ns;
+	fs.restart = restart;
+	fs.flags = c->next_flags;
+	imu_fifo_setup(&c->fifo, &fs);
 }
 
 /*
@@ -384,10 +452,11 @@ finish(struct imu_core *c)
 /*
  * The bring-up of design section 5.1. With probe_first the chip is probed
  * first; retry lets the probe wait for a chip that is still booting.
+ * flags are the IMU_REC_* flags of the first record afterwards.
  */
 static int
 bringup(struct imu_core *c, const struct imu_core_setup *s, bool probe_first,
-    bool retry)
+    bool retry, uint8_t flags)
 {
 	const stmdev_ctx_t *ctx = &c->st.ctx;
 	asm330lhh_pin_int2_route_t route = { { 0 }, { 0 } };
@@ -446,6 +515,9 @@ bringup(struct imu_core *c, const struct imu_core_setup *s, bool probe_first,
 	set_images(c, s);
 	c->running = true;
 	c->bringups++;
+	c->next_flags = flags;
+	/* The timestamp reset above restarted the counter. */
+	fifo_begin(c, true);
 	return (finish(c));
 }
 
@@ -458,25 +530,18 @@ imu_core_start(struct imu_core *c, const struct imu_config *cfg)
 	err = resolve(c->part, cfg, &s);
 	if (err != 0)
 		return (err);
-	err = bringup(c, &s, true, false);
-	if (err == 0)
-		c->next_flags = 0;
-	return (err);
+	return (bringup(c, &s, true, false, 0));
 }
 
 int
 imu_core_reinit(struct imu_core *c)
 {
 	struct imu_core_setup s;
-	int err;
 
 	if (c->cur.odr == NULL)
 		return (EINVAL);
 	s = c->cur;
-	err = bringup(c, &s, true, true);
-	if (err == 0)
-		c->next_flags = IMU_REC_LOST | IMU_REC_RESTART;
-	return (err);
+	return (bringup(c, &s, true, true, IMU_REC_LOST | IMU_REC_RESTART));
 }
 
 int
@@ -513,6 +578,8 @@ imu_core_reconfig(struct imu_core *c, const struct imu_config *cfg)
 	set_images(c, &s);
 	c->running = true;
 	c->next_flags = IMU_REC_CONFIG;
+	/* The counter was frozen with both sensors off, not reset. */
+	fifo_begin(c, false);
 	return (finish(c));
 }
 
@@ -558,6 +625,95 @@ imu_core_time_now(struct imu_core *c, uint32_t *ticks)
 {
 	ST_TRY(c, asm330lhh_timestamp_raw_get(&c->st.ctx, ticks));
 	return (0);
+}
+
+int
+imu_core_set_burst(struct imu_core *c, uint32_t words)
+{
+	if (words < 1 || words > IMU_BURST_MAX)
+		return (EINVAL);
+	c->burst = words;
+	return (0);
+}
+
+/*
+ * Reads k words in one transfer and decodes them. A read of the FIFO
+ * output registers runs from 7Eh back to 78h, so many words come in one
+ * read (AN5296 §4.7.1); each word read leaves the FIFO.
+ */
+static int
+read_words(struct imu_core *c, uint32_t k)
+{
+	uint32_t i;
+
+	ST_TRY(c,
+	    asm330lhh_read_reg(&c->st.ctx, ASM330LHH_FIFO_DATA_OUT_TAG, c->buf,
+		(uint16_t)(k * IMU_FIFO_WORD_LEN)));
+	c->stats.bursts++;
+	c->stats.words += k;
+	for (i = 0; i < k; i++)
+		c->nrecs += imu_fifo_word(&c->fifo,
+		    &c->buf[i * IMU_FIFO_WORD_LEN], rec_room(c));
+	return (0);
+}
+
+int
+imu_core_drain(struct imu_core *c, bool *more)
+{
+	uint8_t status[FIFO_STATUS_LEN];
+	asm330lhh_fifo_status2_t s2;
+	uint32_t n, k, round, rounds;
+	int err;
+
+	*more = false;
+	if (c->cur.odr == NULL)
+		return (EINVAL);
+	c->stats.drains++;
+	imu_fifo_now(&c->fifo, c->st.ops->now_ns(c->st.arg));
+	/* With the sensors off the FIFO only empties: read it all. */
+	rounds = c->running ? DRAIN_ROUNDS : IMU_BURST_MAX + 1;
+	err = 0;
+	for (round = 0; round < rounds; round++) {
+		/*
+		 * DIFF_FIFO is the number of unread words. Reading
+		 * FIFO_STATUS2 clears FIFO_OVR_LATCHED and reading a word
+		 * clears FIFO_OVR_IA, so one overrun is seen once (AN5296
+		 * §7.2.8).
+		 */
+		if (asm330lhh_read_reg(&c->st.ctx, ASM330LHH_FIFO_STATUS1,
+			status, sizeof(status)) != 0) {
+			err = imu_st_take_err(&c->st);
+			break;
+		}
+		memcpy(&s2, &status[1], 1);
+		n = status[0] | (uint32_t)s2.diff_fifo << 8;
+		if (s2.over_run_latched != 0 || s2.fifo_ovr_ia != 0) {
+			c->stats.overruns++;
+			c->nrecs += imu_fifo_lost(&c->fifo, rec_room(c));
+		}
+		k = n < c->burst ? n : c->burst;
+		if (k > 0) {
+			err = read_words(c, k);
+			if (err != 0)
+				break;
+		}
+		/*
+		 * Done when the status showed the line low and this read took
+		 * every word it counted. Reading on below the watermark keeps
+		 * the backlog short however small the bursts are. The FIFO
+		 * held whole slots, so a held word's slot gets no timestamp
+		 * word any more.
+		 */
+		if (k < n || s2.fifo_wtm_ia != 0)
+			continue;
+		fifo_flush(c);
+		deliver(c);
+		return (0);
+	}
+	deliver(c);
+	if (err == 0)
+		*more = true;
+	return (err);
 }
 
 /*
@@ -799,9 +955,7 @@ imu_core_selftest(struct imu_core *c, struct imu_selftest *res)
 	 * The tests changed most control registers. A reset and the whole
 	 * bring-up put the chip back (AN5296 §5.6).
 	 */
-	err = bringup(c, &s, false, false);
-	if (err == 0)
-		c->next_flags = IMU_REC_CONFIG | IMU_REC_LOST;
+	err = bringup(c, &s, false, false, IMU_REC_CONFIG | IMU_REC_LOST);
 	keep_first(&first, err);
 	return (first);
 }

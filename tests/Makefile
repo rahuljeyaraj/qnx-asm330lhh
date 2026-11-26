@@ -22,8 +22,8 @@ SRCS_test_units = ../src/imu_part.c
 SRCS_test_st = ../src/imu_st.c ../src/imu_part.c ../st/asm330lhh_reg.c
 SRCS_test_sim = ../sim/asm330lhh_sim.c
 SRCS_test_script = ../sim/asm330lhh_script.c ../sim/asm330lhh_sim.c
-SRCS_test_core = ../src/imu_core.c ../src/imu_st.c ../src/imu_part.c \
-    ../st/asm330lhh_reg.c ../sim/asm330lhh_sim.c
+SRCS_test_core = ../src/imu_core.c ../src/imu_fifo.c ../src/imu_st.c \
+    ../src/imu_part.c ../st/asm330lhh_reg.c ../sim/asm330lhh_sim.c
 
 HARNESS	= t.c t.h
 HDRS	= $(wildcard ../include/*.h ../src/*.h ../st/*.h ../sim/*.h)

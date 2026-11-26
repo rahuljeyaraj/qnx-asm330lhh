@@ -13,10 +13,12 @@
  * Each one blocks for the time the chip needs (boot, reset, settling),
  * up to about 100 ms, and returns 0 or a positive errno.
  *
- * The core does not read the FIFO. The glue hands it a drain hook, which
- * the core calls where a sequence must not lose the words already in the
- * FIFO, and an interrupt hook, which arms the INT2 event before the chip
- * is told to raise it, so no edge is missed.
+ * The glue hands the core a drain hook, which the core calls where a
+ * sequence must not lose the words already in the FIFO, an interrupt
+ * hook, which arms the INT2 event before the chip is told to raise it, so
+ * no edge is missed, and a records hook, which takes the records that
+ * imu_core_drain() decodes. The drain hook normally calls
+ * imu_core_drain().
  */
 
 #ifndef IMU_CORE_H
@@ -28,8 +30,20 @@
 
 #include "imu.h"
 #include "imu_bus.h"
+#include "imu_fifo.h"
 #include "imu_part.h"
 #include "imu_st.h"
+
+/*
+ * Words read from the FIFO in one I2C transfer, so other devices on the
+ * bus are not held off for long: 32 by default, at most the whole FIFO
+ * (512 words, AN5296 §7).
+ */
+#define IMU_BURST_DEFAULT 32
+#define IMU_BURST_MAX	  512
+
+/* Records collected before they are handed to the records hook. */
+#define IMU_CORE_RECS 64
 
 struct imu_core_hooks {
 	void *arg; /* first argument of both hooks */
@@ -46,6 +60,20 @@ struct imu_core_hooks {
 	 * NULL.
 	 */
 	int (*drain)(void *arg);
+	/*
+	 * Takes n records that imu_core_drain() decoded, in order. Called
+	 * from imu_core_drain() and from the sequences, which hand on words
+	 * the decoder still held. The caller takes the ring lock here. May
+	 * be NULL.
+	 */
+	void (*records)(void *arg, const struct imu_record *r, size_t n);
+};
+
+struct imu_core_stats {
+	uint32_t drains;   /* imu_core_drain() calls */
+	uint32_t bursts;   /* FIFO burst reads */
+	uint32_t words;	   /* FIFO words read */
+	uint32_t overruns; /* status reads that showed a FIFO overrun */
 };
 
 /* A configuration with the table entries it selects. */
@@ -79,16 +107,25 @@ struct imu_core {
 	 * (modulo 2^32) after which the accelerometer and the gyroscope
 	 * have settled; samples before them get IMU_REC_SETTLING.
 	 * on_host_ns is now_ns() when the sensors came on. next_flags are
-	 * the IMU_REC_* flags the first record after the last sequence
-	 * must carry; the decoder clears them once it has used them.
+	 * the IMU_REC_* flags the last sequence gave the decoder for its
+	 * first record.
 	 */
 	int8_t freq_fine;
+	uint32_t on_ticks; /* the counter when the sensors came on */
 	uint32_t xl_settle_end;
 	uint32_t g_settle_end;
 	uint64_t on_host_ns;
 	uint8_t next_flags;
 
 	uint32_t bringups; /* bring-ups that reached the sensors-on step */
+
+	/* The FIFO path. */
+	struct imu_fifo fifo;
+	uint32_t burst; /* words per burst read */
+	struct imu_core_stats stats;
+	uint8_t buf[IMU_BURST_MAX * IMU_FIFO_WORD_LEN];
+	struct imu_record recs[IMU_CORE_RECS];
+	size_t nrecs;
 };
 
 /* Fills cfg with the defaults: 104 Hz, +-4 g, +-500 dps, watermark 30. */
@@ -161,5 +198,29 @@ int imu_core_check(struct imu_core *core, bool *match);
 
 /* Reads the 32-bit timestamp counter (TIMESTAMP0..3). */
 int imu_core_time_now(struct imu_core *core, uint32_t *ticks);
+
+/*
+ * Sets the words per FIFO burst read (-B). EINVAL unless 1 to
+ * IMU_BURST_MAX.
+ */
+int imu_core_set_burst(struct imu_core *core, uint32_t words);
+
+/*
+ * Reads the FIFO and hands the decoded records to the records hook. Called
+ * by the chip thread on an INT2 pulse, on a timer tick that finds the
+ * watermark flag set, and from the drain hook.
+ *
+ * The INT2 line is a level that only makes an edge when it rises, so the
+ * drain goes on until a status read shows the watermark flag clear
+ * (ASM330LHH datasheet, FIFO_STATUS2) and the words it counted have been
+ * read. While the sensors run it does at most four bursts; if it is not
+ * done then, *more is set and the caller calls again soon, so a fast
+ * stream cannot keep the chip thread here. With the sensors off nothing
+ * new arrives, and the FIFO is read until it is empty.
+ *
+ * Returns 0 or the errno of a failed transfer; the records decoded before
+ * it are handed on either way.
+ */
+int imu_core_drain(struct imu_core *core, bool *more);
 
 #endif /* IMU_CORE_H */
