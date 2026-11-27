@@ -79,6 +79,7 @@ and to standard error. It stops on SIGTERM, SIGINT or SIGHUP.
 #include <unistd.h>
 
 #include "imu.h"
+#include "imu_chip.h"
 #include "imu_core.h"
 #include "imu_log.h"
 #include "imu_opts.h"
@@ -98,8 +99,7 @@ and to standard error. It stops on SIGTERM, SIGINT or SIGHUP.
 #define PATH_WAIT_MS 10000
 #define GPIO_PATH    "/dev/gpio/msg"
 
-#define TICK_MS	     1000 /* checks, retries and the control file */
-#define SIMTICK_MS   10	  /* the simulated chip's clock and its INT2 */
+#define SIMTICK_MS   10 /* the simulated chip's clock and its INT2 */
 
 /* A script or control file is small: a few lines. */
 #define SIM_FILE_MAX 8192
@@ -117,17 +117,14 @@ struct imu_drv {
 	struct imu_opts o;
 	struct imu_qnx *q;
 	struct imu_simdev sd;
-	struct imu_core core;
+	struct imu_chip chip;
 	struct imu_rm rm;
 	const struct imu_bus_ops *ops;
 	void *bus_arg;
 
 	/* Chip thread only. */
-	bool started;	      /* imu_core_start() succeeded */
-	bool start_logged;    /* a failed start was logged */
-	struct imu_stats st;  /* counters the core does not keep */
 	struct imu_info info; /* what DCMD_IMU_GET_INFO returns */
-	struct rate_limit rl_bus;
+	struct rate_limit rl_event;
 	char file_buf[SIM_FILE_MAX];
 
 	atomic_int stop_signo; /* set by the signal thread */
@@ -376,13 +373,13 @@ sim_int_event(void *arg)
 	int error;
 
 	error = imu_qnx_send(d->q, IMU_QNX_EV_INT);
-	if (error != 0 && rate_ok(&d->rl_bus))
+	if (error != 0 && rate_ok(&d->rl_event))
 		imu_log(IMU_LOG_ERR, "INT event: %s", strerror(error));
 }
 
-/* The core's hooks; chip thread. */
+/* The chip's hooks; chip thread. */
 static int
-core_int_arm(void *arg, bool arm)
+chip_int_arm(void *arg, bool arm)
 {
 	struct imu_drv *d = arg;
 
@@ -395,43 +392,37 @@ core_int_arm(void *arg, bool arm)
 	return (imu_qnx_int_arm(d->q, arm));
 }
 
+/* The I2C status after a failed transfer, for its log line. */
 static void
-bus_error(struct imu_drv *d, const char *what, int error)
+chip_xfer_detail(void *arg, char *buf, size_t len)
 {
-	d->st.i2c_errors++;
-	if (!rate_ok(&d->rl_bus))
-		return;
-	if (d->o.backend == IMU_BACKEND_I2C)
-		imu_log(IMU_LOG_ERR, "%s: %s (I2C status 0x%x)", what,
-		    strerror(error), (unsigned)imu_qnx_i2c_status(d->q));
-	else
-		imu_log(IMU_LOG_ERR, "%s: %s", what, strerror(error));
-}
+	struct imu_drv *d = arg;
 
-/*
- * Reads the FIFO once. If words are left (a fast stream), a DRAIN event
- * brings the chip thread back here after the events already queued.
- */
-static int
-drain(struct imu_drv *d)
-{
-	bool more;
-	int error;
-
-	error = imu_core_drain(&d->core, &more);
-	if (error == 0 && more)
-		error = imu_qnx_send(d->q, IMU_QNX_EV_DRAIN);
-	return (error);
+	snprintf(buf, len, " (I2C status 0x%x)",
+	    (unsigned)imu_qnx_i2c_status(d->q));
 }
 
 static int
-core_drain(void *arg)
+chip_poll(void *arg, bool on, uint32_t period_ms)
 {
-	return (drain(arg));
+	struct imu_drv *d = arg;
+
+	if (on)
+		return (imu_qnx_poll_start(d->q, period_ms));
+	return (imu_qnx_poll_stop(d->q));
+}
+
+/* Words are left in the FIFO: read on after the events already queued. */
+static int
+chip_more(void *arg)
+{
+	struct imu_drv *d = arg;
+
+	return (imu_qnx_send(d->q, IMU_QNX_EV_DRAIN));
 }
 
 static void
-core_records(void *arg, const struct imu_record *r, size_t n)
+chip_records(void *arg, const struct imu_record *r, size_t n)
 {
 	struct imu_drv *d = arg;
 
@@ -442,11 +433,11 @@ core_records(void *arg, const struct imu_record *r, size_t n)
 static void
 update_info(struct imu_drv *d)
 {
-	const struct imu_core_setup *s = &d->core.cur;
+	const struct imu_core_setup *s = &d->chip.core.cur;
 
 	if (s->odr == NULL)
 		return;
-	d->info.who_am_i = d->core.part->who_am_i;
+	d->info.who_am_i = d->chip.core.part->who_am_i;
 	d->info.config = s->cfg;
 	d->info.accel_ug_per_lsb = s->accel_fs->per_lsb;
 	d->info.gyro_udps_per_lsb = s->gyro_fs->per_lsb;
@@ -455,16 +446,10 @@ update_info(struct imu_drv *d)
 static void
 publish(struct imu_drv *d, bool info)
 {
-	struct imu_stats *st = &d->st;
-
-	st->fifo_words = d->core.stats.words;
-	st->overruns = d->core.stats.overruns;
-	st->drains = d->core.stats.drains;
-	st->bad_words = d->core.fifo.stats.bad_words;
-	st->t_est = d->core.fifo.stats.t_est;
 	if (info)
 		update_info(d);
-	imu_rm_publish(&d->rm, info ? &d->info : NULL, st);
+	imu_rm_publish(&d->rm, info ? &d->info : NULL,
+	    imu_chip_stats(&d->chip));
 }
 
 static void
@@ -479,109 +464,31 @@ describe(char *buf, size_t len, const struct imu_config *c)
 }
 
 /*
- * Brings the sensor up. A sensor that does not answer is tried again on
- * each tick; one that is not an ASM330LHH stops the driver. Returns false
- * if the driver must stop.
+ * The commands below run only while the sensor is read (RUN or POLL);
+ * otherwise the client gets EAGAIN. Each one that reached the sensor tells
+ * the chip's state machine how it went (imu_chip_cmd_done()), which sets
+ * the sensor up again if the command left it stopped.
  */
-static bool
-chip_start(struct imu_drv *d)
-{
-	int error;
-
-	error = imu_core_start(&d->core, &d->o.cfg);
-	if (error == 0) {
-		d->started = true;
-		d->st.state = IMU_STATE_RUN;
-		imu_log(IMU_LOG_INFO, "sensor running");
-		publish(d, true);
-		return (true);
-	}
-	if (error == ENODEV || error == EINVAL) {
-		imu_log(IMU_LOG_ERR, "%s",
-		    error == ENODEV ? "the sensor is not an ASM330LHH" :
-				      "the sensor set-up is not valid");
-		return (false);
-	}
-	if (!d->start_logged) {
-		d->start_logged = true;
-		d->st.recoveries++;
-		if (d->o.backend == IMU_BACKEND_I2C)
-			imu_log(IMU_LOG_ERR,
-			    "no ASM330LHH at 0x%02x on %s: %s; trying again "
-			    "every second",
-			    d->o.addr, d->o.i2c_path, strerror(error));
-		else
-			imu_log(IMU_LOG_ERR,
-			    "the simulated sensor does not start: %s; trying "
-			    "again every second",
-			    strerror(error));
-	}
-	d->st.state = IMU_STATE_RECOVERY;
-	return (true);
-}
-
-/*
- * The tick: a sensor that has not started is tried again; a running one
- * is checked for a lost set-up (a reset or brown-out) and read, which
- * catches data whose INT2 edge did not arrive.
- */
-static bool
-tick(struct imu_drv *d)
-{
-	bool match;
-	int error;
-
-	if (d->o.ctl != NULL)
-		poll_ctl(d);
-	if (!d->started)
-		return (chip_start(d));
-	if (!d->core.running)
-		return (true);
-	error = imu_core_check(&d->core, &match);
-	if (error != 0) {
-		bus_error(d, "check", error);
-		return (true);
-	}
-	if (!match) {
-		d->st.chip_resets++;
-		imu_log(IMU_LOG_WARN,
-		    "the sensor lost its set-up: starting "
-		    "it again");
-		error = imu_core_reinit(&d->core);
-		if (error != 0)
-			bus_error(d, "re-init", error);
-		publish(d, true);
-	}
-	if (d->core.running && (error = drain(d)) != 0)
-		bus_error(d, "FIFO read", error);
-	return (true);
-}
-
 static void
 cmd_set_config(struct imu_drv *d, struct imu_rm_cmd *cmd)
 {
+	struct imu_core *core = &d->chip.core;
 	char what[80];
-	int error;
 
-	if (!d->core.running) {
+	if (!core->running) {
 		cmd->error = EAGAIN;
 		return;
 	}
-	cmd->error = imu_core_cfg_check(d->core.part, &cmd->u.cfg);
+	cmd->error = imu_core_cfg_check(core->part, &cmd->u.cfg);
 	if (cmd->error != 0)
 		return;
-	cmd->error = imu_core_reconfig(&d->core, &cmd->u.cfg);
-	d->st.configs++;
+	cmd->error = imu_core_reconfig(core, &cmd->u.cfg);
+	d->chip.st.configs++;
 	if (cmd->error == 0) {
 		describe(what, sizeof(what), &cmd->u.cfg);
 		imu_log(IMU_LOG_INFO, "set-up changed: %s", what);
-		return;
 	}
-	bus_error(d, "set-up change", cmd->error);
-	/* The sensors are off: start again with the set-up from before. */
-	error = imu_core_reinit(&d->core);
-	if (error != 0)
-		bus_error(d, "re-init", error);
+	imu_chip_cmd_done(&d->chip, "set-up change", cmd->error);
 }
 
 static const char *
@@ -601,16 +508,15 @@ static void
 cmd_selftest(struct imu_drv *d, struct imu_rm_cmd *cmd)
 {
 	struct imu_selftest *res = &cmd->u.st;
-	int error;
 
 	memset(res, 0, sizeof(*res));
-	if (!d->core.running) {
+	if (!d->chip.core.running) {
 		cmd->error = EAGAIN;
 		return;
 	}
 	res->size = sizeof(*res);
-	cmd->error = imu_core_selftest(&d->core, res);
-	d->st.configs++;
+	cmd->error = imu_core_selftest(&d->chip.core, res);
+	d->chip.st.configs++;
 	if (res->accel.result == 0 && res->gyro.result == 0) {
 		/* Nothing ran: there is no result to return. */
 		res->size = 0;
@@ -623,12 +529,7 @@ cmd_selftest(struct imu_drv *d, struct imu_rm_cmd *cmd)
 		    st_result(res->gyro.result), (int)res->gyro.delta[0],
 		    (int)res->gyro.delta[1], (int)res->gyro.delta[2]);
 	}
-	if (cmd->error != 0) {
-		bus_error(d, "self-test", cmd->error);
-		if (!d->core.running &&
-		    (error = imu_core_reinit(&d->core)) != 0)
-			bus_error(d, "re-init", error);
-	}
+	imu_chip_cmd_done(&d->chip, "self-test", cmd->error);
 }
 
 static void
@@ -638,19 +539,18 @@ cmd_time_sync(struct imu_drv *d, struct imu_rm_cmd *cmd)
 	uint32_t ticks;
 
 	memset(ts, 0, sizeof(*ts));
-	if (!d->core.running) {
+	if (!d->chip.core.running) {
 		cmd->error = EAGAIN;
 		return;
 	}
 	ts->mono_before_ns = mono_ns();
-	cmd->error = imu_core_time_now(&d->core, &ticks);
+	cmd->error = imu_core_time_now(&d->chip.core, &ticks);
 	ts->mono_after_ns = mono_ns();
-	if (cmd->error != 0) {
-		bus_error(d, "time sync", cmd->error);
+	imu_chip_cmd_done(&d->chip, "time sync", cmd->error);
+	if (cmd->error != 0)
 		return;
-	}
 	ts->size = sizeof(*ts);
-	ts->sensor_ns = imu_fifo_time_ns(&d->core.fifo, ticks);
+	ts->sensor_ns = imu_fifo_time_ns(&d->chip.core.fifo, ticks);
 }
 
 static void
@@ -676,19 +576,36 @@ run_cmd(struct imu_drv *d)
 }
 
 /*
+ * The tick: the control file of the simulated sensor first, so a fault
+ * it injects is seen by the checks of the same tick, then the chip's own
+ * tick. Returns false if the driver must stop.
+ */
+static bool
+tick(struct imu_drv *d)
+{
+	if (d->o.ctl != NULL)
+		poll_ctl(d);
+	return (imu_chip_tick(&d->chip) == 0);
+}
+
+/*
  * The chip thread: the only thread that talks to the sensor. It waits for
  * one event at a time on the platform layer's channel (design: threads
- * and the pulse path).
+ * and the pulse path) and hands it to the chip's state machine
+ * (imu_chip.h).
  */
 static void *
 chip_thread(void *arg)
 {
 	struct imu_drv *d = arg;
 	enum imu_qnx_event ev;
+	uint32_t bringups;
 	bool run;
 	int error;
 
-	run = chip_start(d);
+	run = imu_chip_start(&d->chip) == 0;
+	bringups = d->chip.core.bringups;
+	publish(d, true);
 	while (run) {
 		error = imu_qnx_wait(d->q, 0, &ev);
 		if (error != 0) {
@@ -701,14 +618,13 @@ chip_thread(void *arg)
 			imu_simdev_tick(&d->sd);
 			break;
 		case IMU_QNX_EV_INT:
+			imu_chip_int(&d->chip);
+			break;
 		case IMU_QNX_EV_POLL:
+			imu_chip_poll(&d->chip);
+			break;
 		case IMU_QNX_EV_DRAIN:
-			if (ev == IMU_QNX_EV_INT)
-				d->st.int_pulses++;
-			else if (ev == IMU_QNX_EV_POLL)
-				d->st.polls++;
-			if (d->core.running && (error = drain(d)) != 0)
-				bus_error(d, "FIFO read", error);
+			imu_chip_drain(&d->chip);
 			break;
 		case IMU_QNX_EV_TICK:
 			run = tick(d);
@@ -719,14 +635,19 @@ chip_thread(void *arg)
 		case IMU_QNX_EV_STOP:
 			goto out_stop;
 		}
-		publish(d, false);
+		/* A new bring-up may have changed what GET_INFO returns. */
+		publish(d, d->chip.core.bringups != bringups);
+		bringups = d->chip.core.bringups;
 	}
 	/* Not from a signal: the driver cannot go on. */
 	d->exit_code = 1;
 
 out_stop:
-	if (d->started && (error = imu_core_stop(&d->core)) != 0)
+	if ((error = imu_chip_stop(&d->chip)) != 0)
 		imu_log(IMU_LOG_WARN, "sensor shutdown: %s", strerror(error));
+	else if (d->chip.started)
+		imu_log(IMU_LOG_INFO, "sensor powered down");
+	publish(d, false);
 	error = imu_rm_stop(&d->rm, atomic_load(&d->stop_signo));
 	if (error != 0) {
 		imu_log(IMU_LOG_ERR, "stop pulse: %s", strerror(error));
@@ -890,14 +811,16 @@ main(int argc, char *argv[])
 {
 	struct imu_drv *d = &drv;
 	struct imu_rm_hooks rh = { .arg = d, .cmd = rm_cmd_hook };
-	struct imu_core_hooks ch = {
+	struct imu_chip_hooks ch = {
 		.arg = d,
-		.int_arm = core_int_arm,
-		.drain = core_drain,
-		.records = core_records,
+		.int_arm = chip_int_arm,
+		.records = chip_records,
+		.poll = chip_poll,
+		.more = chip_more,
 	};
 	pthread_t chip_tid, sig_tid;
-	char msg[160];
+	char msg[160], where[48];
+	bool have_int;
 	int error;
 
 	imu_opts_default(&d->o);
@@ -940,9 +863,19 @@ main(int argc, char *argv[])
 		    "running as root; give -U to run as another user");
 	}
 
-	imu_core_init(&d->core, d->o.part, d->ops, d->bus_arg, &ch);
-	imu_core_set_burst(&d->core, d->o.burst);
-	if ((error = imu_qnx_tick_start(d->q, TICK_MS)) != 0) {
+	if (d->o.backend == IMU_BACKEND_SIM) {
+		have_int = true;
+		snprintf(where, sizeof(where), "from the simulated sensor");
+	} else {
+		have_int = d->o.gpio != IMU_OPTS_NO_GPIO;
+		snprintf(where, sizeof(where), "at 0x%02x on %s", d->o.addr,
+		    d->o.i2c_path);
+		ch.xfer_detail = chip_xfer_detail;
+	}
+	imu_chip_init(&d->chip, d->o.part, d->ops, d->bus_arg, &d->o.cfg,
+	    have_int, where, &ch);
+	imu_core_set_burst(&d->chip.core, d->o.burst);
+	if ((error = imu_qnx_tick_start(d->q, IMU_CHIP_TICK_MS)) != 0) {
 		imu_log(IMU_LOG_ERR, "tick timer: %s", strerror(error));
 		goto out_detach;
 	}
