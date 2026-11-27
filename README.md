@@ -17,7 +17,9 @@ Raspberry Pi 4 Model B with the MikroElektronika 6DOF IMU 15 Click.
 ## Status
 
 Early development. The driver serves `/dev/imu0` from a simulated
-ASM330LHH built into it; it has not run on the real sensor yet. Options,
+ASM330LHH built into it, recovers by itself from the faults that sensor
+can make, and runs under `plms`; it has not run on the real sensor yet.
+Options,
 file names and the source layout will change without notice until the
 first release.
 

@@ -35,7 +35,8 @@ They cover the unit conversions, the adapter to ST's register driver,
 the simulated chip itself, the bring-up, reconfiguration, shutdown and
 self-test sequences, the FIFO drain and the decoding of FIFO words into
 timestamped records, the record ring, the simulated backend that
-`-b sim` uses, and the driver's options.
+`-b sim` uses, the driver's options, the state machine, and recovery
+from every fault the simulated chip can make.
 
 ## /dev/imu0 on the simulated sensor
 
@@ -72,6 +73,33 @@ line `imu-cat` prints at the end.
 The tests do not depend on timing: the rates come from the simulated
 sensor's own clock, which follows the system clock.
 
+### Faults and recovery
+
+With the driver started as above and two readers running as the normal
+user, `imu-cat -n 100000` and `imu-cat -b -n 100000`, write each fault
+to the control file and wait until the driver has read it. "Log" is
+what the driver writes to its standard error and the system log.
+
+| Fault | Pass |
+|---|---|
+| `echo "0 mute 3000" > ctl` | log: `RUN -> RECOVERY: no answer …`, one `no answer … yet` line, then `RECOVERY -> RUN: sensor set up again`; `imu-cat -s`: `recoveries` one more |
+| `echo "500 power" > ctl` | log: `RUN -> REINIT: the sensor lost its set-up`, then `REINIT -> RUN`, or `RUN -> RECOVERY` then `RECOVERY -> RUN`; `chip_resets` or `recoveries` one more |
+| `echo "0 stuck 5000" > ctl` | log: `RUN -> POLL: interrupt lost …`, then `POLL -> RUN: interrupts again`; `int_missed` 3 more, `polls` grows |
+| `echo "0 nack 2" > ctl` | no change of state |
+| `echo "0 nack 3" > ctl` | `RUN -> RECOVERY`, then `RECOVERY -> RUN` |
+| `echo "0 parity" > ctl` | no change of state; `bad_words` one more |
+| `echo "0 freeze 2000" > ctl` | no change of state; the readers wait and go on |
+| after all of them, SIGTERM to the driver | both readers' summaries: seq gaps 0, times not increasing 0, and `LOST` once per `RECOVERY` or `REINIT`; the first record after each carries `LOST`, `SETTLING` and `RESTART`. The driver's fd count in `pidin fds` is the same as at the start. Log: `sensor powered down`; exit status 0; `/dev/imu0` is gone |
+
+### Killed, and run under plms
+
+| Check | Pass |
+|---|---|
+| `kill -KILL <pid>` with one reader blocked in `read()` | the reader: `read: No such process`; `/dev/imu0` is gone |
+| the driver under plms with [config/plms.conf.example](../config/plms.conf.example) (`-b sim` added to `args`), started as root with `plms -s imu <file>` | `plms -d <file>` exits with status 0; `pidin` shows the driver running as the `-U` user |
+| under plms, `kill -SEGV <pid>` twice while the normal user runs `imu-cat -n 30` in a loop | a new pid after each kill; each kill fails one `imu-cat` (`No such file or directory`), the next ones read 30 records again |
+| stop plms, then the driver by its pid | `/dev/imu0` is gone; nothing in `/var/dumps` |
+
 ## The Pi before the Click is wired
 
 These checks need the Pi with QNX, `i2c-bcm2711` and `rpi_gpio` running
@@ -90,6 +118,7 @@ it as a user in the `i2c` and `gpio` groups:
 | `imu-check burst 586` | `pass: 4102 bytes refused before the bus: Message too long` |
 | `imu-check gpio` | every line `pass:`, among them `GPIO22 rising edges seen: 10 of 10`, `events on falling edges: 0`, `GPIO22 follows its pull: 20 of 20` and `events while disarmed: 0` |
 | `imu-check events` | every line `pass:` |
+| as root: `imu-asm330lhh -U <uid>:<gid>,<i2c gid>,<gpio gid>` | log: `INIT -> RECOVERY: no answer at 0x6b on /dev/i2c1 (Input/output error); trying again every second`; `/dev/imu0` exists, `imu-cat -s` shows state `RECOVERY`, and a reader blocks. SIGTERM: exit status 0, `/dev/imu0` gone, GPIO22 an input with its pull-down again |
 
 `gpio` makes rising edges on GPIO22 without the chip: with nothing
 connected, the pin's level follows its pull resistor, so the tool arms

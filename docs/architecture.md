@@ -24,6 +24,9 @@ so the rest runs on the build machine against a simulated sensor.
   src/imu_main.c    options, attach, privilege drop, threads, signals
   ---------------------------------------------------------------------
   src/imu_opts.c    option checks
+  src/imu_chip.c    what the chip thread does with each event: start,
+                    drain, check, recover; counters and state log lines
+  src/imu_state.c   the state machine: states, events, actions
   src/imu_ring.c    the record ring, one position per reader
   src/imu_core.c    bring-up, reconfiguration, shutdown, self-test,
                     FIFO drain
@@ -230,7 +233,7 @@ call never waits for the I2C bus.
 
 | Thread | Owns | Waits in |
 |---|---|---|
-| chip (`imu-chip`, `-P`) | the bus, INT2, the core, the timers | `imu_qnx_wait()` on a private channel: INT2 edges, the tick, the simulator's tick, and requests from the other threads |
+| chip (`imu-chip`, `-P`) | the bus, INT2, the core, the state machine, the timers | `imu_qnx_wait()` on a private channel: INT2 edges, the tick, the poll timer, the simulator's tick, and requests from the other threads |
 | resource manager (the main thread) | the clients: OCBs, blocked reads, `select()` requests, `devctl()` replies | `dispatch_block()` |
 | signal (`imu-signal`) | | `sigwaitinfo()` for SIGTERM, SIGINT, SIGHUP |
 
@@ -269,7 +272,7 @@ holding it.
   root, drops to the user given with `-U`, then starts the chip thread,
   which brings the sensor up. The path exists before the sensor runs:
   readers block until there is data. A sensor that does not answer is
-  tried again every second.
+  tried again every second (RECOVERY, below).
 - **Shutdown.** A signal makes the signal thread send the chip thread a
   stop event; the chip thread shuts the sensor down and stops the
   resource manager, which answers every waiting client with `ENODEV` and
@@ -280,6 +283,69 @@ sensor (`src/imu_simdev.c`). Its clock follows the system clock, a
 timer moves it every few milliseconds, and each rising edge of its INT2
 becomes the same INT event that an rpi_gpio pulse is: everything from
 the drain on is the same code as with the real sensor.
+
+## States and recovery
+
+The driver finds the faults below by itself and gets back to reading
+without help. `src/imu_state.c` makes the decisions: given the state
+and an event, it returns the next state and a set of actions. It does
+no I/O. `src/imu_chip.c` carries the actions out on the chip thread with
+the core's sequences, keeps the counters of `DCMD_IMU_GET_STATS` and
+logs each change of state once. Both are portable, so the host tests run
+them against the simulated sensor.
+
+| State | What the driver does | Leaves it when |
+|---|---|---|
+| `INIT` | not reading: before the first start, and after a stop | the start works: `RUN` (`POLL` without INT2). The sensor does not answer: `RECOVERY`. Not an ASM330LHH, or a set-up it refuses: the driver stops |
+| `RUN` | each INT2 edge starts a drain; each tick checks the set-up | 3 failed transfers in a row: `RECOVERY`. The set-up was lost: `REINIT`. 3 ticks in a row with data waiting and no INT2 edge: `POLL` |
+| `POLL` | a timer starts the drains | an INT2 edge: `RUN`. 3 failed transfers in a row: `RECOVERY`. The set-up was lost: `REINIT` |
+| `REINIT` | the bring-up again with the same set-up | it works: `RUN`. It fails: `RECOVERY` |
+| `RECOVERY` | the bring-up again, at once and then on every tick | it works: `RUN` |
+
+After a bring-up from REINIT or RECOVERY the next record carries
+`IMU_REC_LOST` and `IMU_REC_RESTART`, and its time follows on from the
+last record before the fault.
+
+The events are the results of what the chip thread does: a start, a
+FIFO read, an INT2 edge, the tick (every second), a check of the
+set-up, a read of the watermark flag, and a bring-up from REINIT or
+RECOVERY. An action that talks to the sensor ends in an event of its
+own, which the state machine takes next; one event leads to at most
+one such action.
+
+| Fault | How the driver sees it | What it does |
+|---|---|---|
+| No answer on the bus | a transfer fails (`EIO`) | counts `i2c_errors`; a failed FIFO read marks the next record `IMU_REC_LOST` and reads again at once, because INT2 stays high and no new edge would come; 3 failures in a row: `RECOVERY` |
+| The sensor lost its set-up (reset, brown-out) | on each tick: CTRL1_XL to CTRL3_C and INT2_CTRL do not hold what the driver wrote (two reads) | `REINIT`, counts `chip_resets` |
+| A command left the sensors off | a set-up change or self-test failed part-way | `REINIT` |
+| Interrupt lost (wiring, a missed edge) | on a tick: FIFO_WTM_IA set and no INT2 edge since the tick before | drains and counts `int_missed`; 3 ticks in a row: `POLL` |
+| FIFO overrun | FIFO_OVR_LATCHED or FIFO_OVR_IA (AN5296 §7.2.8) | counts `overruns`; the next record gets `IMU_REC_LOST`; the FIFO keeps going in continuous mode |
+| Bad FIFO word | the tag fails its parity check or names a sensor not batched | dropped, counts `bad_words` |
+| Slow reader | it falls more than the ring behind | it moves on to the oldest record kept, flagged `IMU_REC_LOST` for that reader only |
+
+Some details:
+
+- A set-up check that fails is tried again at once, so a sensor that has
+  gone is found within one tick. A watermark flag set with an INT2 edge
+  since the last tick is drained but not counted as missed: its edge may
+  be waiting behind the tick.
+- Entering RECOVERY from RUN or POLL tries the bring-up at once. The
+  chip does not answer for up to 10 ms while it boots (AN5296 §3), and
+  the bring-up waits up to 50 ms for it, so a short power loss seen by a
+  failed FIFO read is over at once, as it is when the tick finds it.
+- In POLL the timer period is the time the FIFO takes to fill with one
+  and a half watermarks (at most 504 of its 512 words), but at least
+  10 ms. A drain every half watermark would keep the FIFO below the
+  watermark, INT2 would never rise again, and POLL would never end. A
+  set-up change while polling sets the period again.
+- Without an INT2 line (`-g none`) the driver always polls and ignores
+  INT2 edges.
+- Log lines name the change and the reason, for example
+  `RUN -> RECOVERY: no answer at 0x6b on /dev/i2c1 (3 failed transfers in a row)`.
+  A sensor that stays away logs one more line on the first failed try and
+  then nothing until it is back. Bus errors and state lines are each
+  limited to five a second.
+- Each new bring-up publishes the info of `DCMD_IMU_GET_INFO` again.
 
 ## Tests
 
@@ -305,3 +371,14 @@ does, on a clock the test moves: the sim clock following the host's,
 waits that count in full, INT events only while armed, scripts, control
 lines and a self-test made to fail. The option tests try every option
 with good and bad values; each bad one must be named in the message.
+
+The state machine tests take every row of the tables above, and check
+that no state and event lead to more than one action that talks to the
+sensor. The recovery tests run `src/imu_chip.c` with the core on the
+simulated sensor and inject its faults: a sensor off the bus and back,
+a power loss (found by the tick and by a FIFO read), a stuck INT2 and
+its return, NACKs below and at the limit, a bad word, frozen samples, a
+drain held off until the FIFO overruns, a sensor missing at start, the
+wrong part, a command that fails part-way, and polling without INT2.
+After each, records come again with times that only go up, and the
+counters and flags say what happened.
