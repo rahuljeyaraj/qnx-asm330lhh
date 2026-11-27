@@ -12,49 +12,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The first release.
+
 ### Added
 
-- Build system and an empty `/dev/imu0` resource manager.
+- `imu-asm330lhh`, a resource manager for one STMicroelectronics
+  ASM330LHH on I2C, with its FIFO threshold interrupt on INT2 through
+  `rpi_gpio`. It attaches `/dev/imu0` as root and then runs as the user
+  given with `-U`.
+- Records of 32 bytes for the accelerometer (micro-g), the gyroscope
+  (milli-degrees per second) and the temperature (milli-degrees
+  Celsius), with the raw sensor output, a sequence number, flags and the
+  sensor time in nanoseconds from the sensor's own timestamp counter.
+- Blocking and non-blocking `read()`, `select()`, `poll()` and
+  `ionotify()`, and several readers at once, each with its own position:
+  a slow reader loses only its own records, flagged `IMU_REC_LOST`.
+- `devctl()` commands in `include/imu.h`: driver info, get and set the
+  set-up (data rate 12.5 to 416 Hz, full scales, watermark, temperature
+  rate, timestamp decimation), self-test, counters, sensor time against
+  `CLOCK_MONOTONIC`, and skip to the newest record.
+- Recovery without help from bus errors, lost interrupts (the driver
+  polls the FIFO until they come back), FIFO overruns, and a sensor that
+  resets, loses power or stops answering; each change of state is logged
+  once and shown in the counters. `-g none` runs without the interrupt
+  line.
+- `-b sim`: the driver runs on a simulated ASM330LHH, with a script and
+  a control file for motions and faults, for trying applications and the
+  driver without the sensor.
+- `imu-cat`, a client that prints records and runs the `devctl()`
+  commands, and `imu-check`, a tool that checks the I2C bus, the
+  sensor's registers and the INT2 pin.
+- `libimu_external_sensor.so` (`make plugin`), a plug-in for QNX's
+  sensor service that reads `/dev/imu0` and hands the samples on as
+  `SENSOR_FORMAT_IMU` buffers. Building it needs the SDP package
+  `sf.sensor`.
+- `config/plms.conf.example` for running the driver under `plms`, and
+  `config/sensor.conf.example` for the plug-in.
 - STMicroelectronics' ASM330LHH register driver (`asm330lhh-pid`,
   BSD-3-Clause), unchanged, in `st/`.
-- Sensor bring-up, reconfiguration, shutdown and self-test sequences,
-  tested against a simulated ASM330LHH.
-- FIFO drain, decoding into timestamped records, and a record ring with
-  a position per reader, tested against the simulated ASM330LHH.
-- QNX platform layer: I2C transfers through the QNX I2C framework, the
-  INT2 pin through `rpi_gpio`, and the timers and events the driver
-  waits for. The build now needs `RPI_GPIO_INC`; see `docs/build.md`.
-- `imu-check`, a tool for the Pi that checks the I2C bus, the chip's
-  registers and the INT2 pin, before and after the sensor is wired.
-- Wiring and test descriptions in `docs/hardware-setup.md` and
-  `docs/testing.md`.
-- `include/imu.h`: the driver info, counters and time sync structures
-  and the `DCMD_IMU_*` devctl commands.
-- Driver options for the sensor set-up, the device, the user to run as
-  and the backend; `use imu-asm330lhh` lists them.
-- `/dev/imu0` serves records: blocking and non-blocking `read()`,
-  `select()`, several readers with their own positions, and the devctl
-  commands for info, set-up, self-test, counters and time sync.
-- `-b sim`: the driver runs on a simulated ASM330LHH, with a script and
-  a control file for motions and faults, for testing without the
-  sensor.
-- `imu-cat`, a client that prints records and runs the devctl commands.
-- `docs/usage.md`: options, records, devctl commands, `imu-cat` and the
-  simulated sensor; a quick start in the README.
-- A driver state machine (`RUN`, `POLL`, `REINIT`, `RECOVERY`) with
-  recovery from bus errors, a sensor that stops answering or loses its
-  set-up, and lost interrupts; each change of state is logged once and
-  shown in `DCMD_IMU_GET_STATS`.
-- Polling: the FIFO is read on a timer when INT2 interrupts are missed,
-  and always with `-g none`.
-- `config/plms.conf.example`: the driver as a `plms` service that is
-  started again when it ends; `docs/usage.md` describes running under
-  plms, what clients see when the driver restarts, and known
-  limitations.
-- `libimu_external_sensor.so` (`make plugin`): a plug-in for QNX's
-  sensor service that reads `/dev/imu0` and hands the samples on as
-  `SENSOR_FORMAT_IMU` buffers, with `config/sensor.conf.example` and a
-  description in `docs/usage.md`. Building it needs the SDP package
-  `sf.sensor`.
+- Host tests of the sensor code against a simulated ASM330LHH
+  (`make check`), and documents on building, wiring, usage, the
+  architecture and testing in `docs/`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main

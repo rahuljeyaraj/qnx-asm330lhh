@@ -5,8 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Architecture
 
-How the driver is put together, and what it does to the sensor. This page
-grows with the code: it describes what is in the repository now. It cites
+How the driver is put together, and what it does to the sensor. It cites
 the ASM330LHH datasheet ("datasheet") and ST's application note AN5296
 ("AN5296") by section or register, so the facts can be checked; it does
 not copy from them.
@@ -44,7 +43,8 @@ so the rest runs on the build machine against a simulated sensor.
 - **`struct imu_bus_ops`** (`src/imu_bus.h`) is the only way the sensor
   code reaches the chip: read and write bytes from a register, sleep, and
   read a monotonic clock. The tests give it the simulated sensor, whose
-  clock is virtual; the driver will give it the I2C device.
+  clock is virtual; the driver gives it the I2C device or, with
+  `-b sim`, the same simulated sensor.
 - **ST's register driver** does the register bit work. Our code calls
   its functions and never edits them.
 - **`src/imu_st.c`** sits between the two. ST's functions only say

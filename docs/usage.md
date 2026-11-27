@@ -32,7 +32,7 @@ SIGHUP. Stop it with `kill <pid>`.
 The first log line names the sensor and its set-up, for example:
 
 ```
-imu-asm330lhh: ASM330LHH at 0x6b on /dev/i2c1, INT2 on GPIO22, 104 Hz, +-4 g, +-500 dps, watermark 30, /dev/imu0, driver 0.0.0
+imu-asm330lhh: ASM330LHH at 0x6b on /dev/i2c1, INT2 on GPIO22, 104 Hz, +-4 g, +-500 dps, watermark 30, /dev/imu0, driver 0.1.0
 ```
 
 If the sensor does not answer, the driver still attaches the path and
@@ -398,16 +398,4 @@ zero.
 
 ## Known limitations
 
-- The driver has not yet run on the real sensor: every recovery path is
-  tested only against the simulated sensor.
-- A client waiting in `select()` or `poll()` is not woken when the
-  driver is killed, only when it stops on a signal. Give `select()` a
-  timeout and reopen the path if the descriptor fails.
-- A short power loss shows as `REINIT` when the next tick finds the
-  set-up gone, or as `RECOVERY` when a FIFO read finds the sensor still
-  booting. Either way it ends in `RUN`.
-- The sensor service plug-in needs the driver when the service starts:
-  without `/dev/imu0` it logs `imu: cannot open /dev/imu0 (…): start
-  imu-asm330lhh first`, and the service runs without that unit. It
-  gives the temperature in whole degrees only, as the sensor service's
-  IMU format has it, and has run only with the simulated sensor.
+The [README](../README.md#known-limitations) lists them.
