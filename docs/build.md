@@ -19,6 +19,9 @@ repository contains no SDP files.
   Windows, or a shell on Linux.
 - For the host tests only: gcc and GNU make on Linux, or in WSL on
   Windows. The host tests need no SDP.
+- For the sensor service plug-in only: the SDP package `sf.sensor`
+  (QNX Software Center), which installs the Sensor Framework headers
+  into the SDP. The driver does not need it.
 
 Keep the SDP and the checkout in paths without spaces.
 
@@ -41,6 +44,19 @@ The result is `build/aarch64le/imu-asm330lhh`, the client
 The build copies the usage text into the driver, so `use imu-asm330lhh`
 on the target lists the options. `make clean` removes `build/`, and
 `make help` lists the targets.
+
+## Build the sensor service plug-in
+
+```sh
+source <sdp>/qnxsdp-env.sh
+make plugin
+```
+
+The result is `build/aarch64le/libimu_external_sensor.so`, a library for
+QNX's sensor service ([usage.md](usage.md#the-sensor-service-plug-in)).
+It needs the Sensor Framework headers from the `sf.sensor` package, in
+`$QNX_TARGET/usr/include/sensor`; without them `make plugin` says so. It
+does not need `RPI_GPIO_INC`.
 
 ## Run the host tests
 

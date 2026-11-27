@@ -325,6 +325,77 @@ an error and opens the path again, retrying while `open()` fails with
 `ENOENT`. Sequence numbers and record times start again with the new
 driver.
 
+## The sensor service plug-in
+
+QNX's sensor service (the Sensor Framework) gives applications sensor
+data through its own library, `libsensor`. The plug-in
+`libimu_external_sensor.so` ([build.md](build.md#build-the-sensor-service-plug-in))
+makes the ASM330LHH one of its units: the service loads it, and it reads
+`/dev/imu0` like any other client of the driver. The driver must be
+running before the service starts.
+
+The unit, also in
+[config/sensor.conf.example](../config/sensor.conf.example):
+
+```
+begin SENSOR_UNIT_1
+    type = external_sensor
+    name = imu0
+    address = <dir>/libimu_external_sensor.so
+    data_format = SENSOR_FORMAT_IMU
+    packet_size = 8
+    device = /dev/imu0
+end SENSOR_UNIT_1
+```
+
+| Key | Meaning |
+|---|---|
+| `type`, `address`, `data_format` | an external sensor library, its path, and the IMU format; required as shown |
+| `name` | any name for the unit |
+| `packet_size` | samples per buffer, 1 to 64 (default 8) |
+| `device` | the driver's path (default `/dev/imu0`) |
+
+QNX 8.0 runs one sensor service per system, and units are numbered from
+1 without gaps. Add the unit to the configuration file the service uses,
+numbered after the units already there, and restart the service; or
+start the service with a file of its own. The service must be able to
+read the library's directory as the user it runs as (`-U`).
+
+An application opens the unit with `sensor_open()` and receives
+`SENSOR_FORMAT_IMU` buffers, each `packet_size` entries of
+`sensor_imu_format_t`:
+
+| Field | From the driver's records |
+|---|---|
+| `acceleration[3]` | the accelerometer record of the time slot, in mm/s² (1 g = 9806.65 mm/s², rounded) |
+| `rate_of_turn[3]` | the gyroscope record of the same slot, in rad/s |
+| `temperature` | the last temperature record, in whole degrees Celsius |
+| `time_offset` | microseconds after the buffer's timestamp |
+
+The buffer's flags say which fields are filled: `FLAG_IMU_ACCELERATION`,
+`FLAG_IMU_RATE_OF_TURN`, and `FLAG_IMU_TEMPERATURE` when the driver
+batches temperature (`-T`). Then the plug-in holds samples back until the
+first temperature record, so every sample has one. The other fields are
+zero.
+
+- **Times.** The plug-in maps the sensor time of the records to
+  `CLOCK_MONOTONIC` with `DCMD_IMU_TIME_SYNC`, once a second, and tells
+  the service it uses that clock.
+- **Gaps.** Records flagged `LOST` or `RESTART`, samples dropped because
+  the sensor was settling, and a slot with only one of its two records
+  set the buffer's `streamingGap`; the application sees
+  `SENSOR_STATUS_STREAMING_GAP`.
+- **Driver restarts.** If the driver stops or is killed, the plug-in
+  logs `imu: lost /dev/imu0 (…); opening it again`, opens the path again
+  until the driver is back, logs `imu: reading /dev/imu0 again`, and the
+  buffers go on, the first one flagged as a gap. Meanwhile no buffers
+  come.
+- **Set-up.** The plug-in only reads. Change the data rate and full
+  scales with the driver's options or `DCMD_IMU_SET_CONFIG`; a change of
+  the temperature setting takes effect when the service restarts.
+- The plug-in writes its log lines, starting with `imu:`, to the
+  service's `sensor_service` slog2 buffer set.
+
 ## Known limitations
 
 - The driver has not yet run on the real sensor: every recovery path is
@@ -335,3 +406,8 @@ driver.
 - A short power loss shows as `REINIT` when the next tick finds the
   set-up gone, or as `RECOVERY` when a FIFO read finds the sensor still
   booting. Either way it ends in `RUN`.
+- The sensor service plug-in needs the driver when the service starts:
+  without `/dev/imu0` it logs `imu: cannot open /dev/imu0 (…): start
+  imu-asm330lhh first`, and the service runs without that unit. It
+  gives the temperature in whole degrees only, as the sensor service's
+  IMU format has it, and has run only with the simulated sensor.

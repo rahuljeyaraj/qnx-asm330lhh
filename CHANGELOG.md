@@ -51,5 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   started again when it ends; `docs/usage.md` describes running under
   plms, what clients see when the driver restarts, and known
   limitations.
+- `libimu_external_sensor.so` (`make plugin`): a plug-in for QNX's
+  sensor service that reads `/dev/imu0` and hands the samples on as
+  `SENSOR_FORMAT_IMU` buffers, with `config/sensor.conf.example` and a
+  description in `docs/usage.md`. Building it needs the SDP package
+  `sf.sensor`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
