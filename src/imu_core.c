@@ -203,8 +203,12 @@ probe(struct imu_core *c, bool retry)
 		if (err == 0)
 			break;
 		if (!retry || tries >= PROBE_RETRY_MAX) {
-			imu_log(IMU_LOG_ERR, "no answer to WHO_AM_I: errno %d",
-			    err);
+			/*
+			 * The caller logs a sensor that does not answer once
+			 * per outage, not on every retry.
+			 */
+			imu_log(IMU_LOG_DEBUG,
+			    "no answer to WHO_AM_I: errno %d", err);
 			return (err);
 		}
 		delay_us(c, PROBE_RETRY_US);
@@ -618,6 +622,25 @@ imu_core_check(struct imu_core *c, bool *match)
 	*match = memcmp(ctrl, c->exp_ctrl, sizeof(ctrl)) == 0 &&
 	    int2 == c->exp_int2;
 	return (0);
+}
+
+int
+imu_core_wtm(struct imu_core *c, bool *set)
+{
+	asm330lhh_fifo_status2_t status;
+
+	if (!c->running)
+		return (EINVAL);
+	ST_TRY(c, asm330lhh_fifo_status_get(&c->st.ctx, &status));
+	*set = status.fifo_wtm_ia != 0;
+	return (0);
+}
+
+void
+imu_core_mark_lost(struct imu_core *c)
+{
+	c->nrecs += imu_fifo_lost(&c->fifo, rec_room(c));
+	deliver(c);
 }
 
 int

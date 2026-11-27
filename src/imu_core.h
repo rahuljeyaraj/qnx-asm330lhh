@@ -196,6 +196,18 @@ int imu_core_selftest(struct imu_core *core, struct imu_selftest *res);
  */
 int imu_core_check(struct imu_core *core, bool *match);
 
+/*
+ * Reads the FIFO watermark flag (FIFO_WTM_IA) into *set: whether INT2 is
+ * high now. One read. EINVAL if the sensors are not running.
+ */
+int imu_core_wtm(struct imu_core *core, bool *set);
+
+/*
+ * Data may have been lost (a FIFO read failed part-way): hands on the
+ * words the decoder holds, and the next record gets IMU_REC_LOST.
+ */
+void imu_core_mark_lost(struct imu_core *core);
+
 /* Reads the 32-bit timestamp counter (TIMESTAMP0..3). */
 int imu_core_time_now(struct imu_core *core, uint32_t *ticks);
 
