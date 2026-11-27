@@ -160,8 +160,9 @@ Signed-off-by: Your Name <you@example.com>
 ```
 
 - **Areas:** `asm330lhh` (sensor set-up and data), `resmgr` (the
-  `/dev/imu` interface), `i2c`, `gpio`, `build`, `docs`, `ci`, `tests`,
-  `tools`, `import`.
+  `/dev/imu` interface), `sensor` (the plug-in for QNX's sensor
+  service), `i2c`, `gpio`, `build`, `docs`, `ci`, `tests`, `tools`,
+  `import`.
 - **Subject:** imperative mood, 72 characters or fewer, no full stop.
 - **Body:** wrapped at 72 columns. It says what was wrong, why this is
   the fix, and how it was tested: on hardware (board, SDP version, BSP
