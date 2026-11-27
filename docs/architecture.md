@@ -55,6 +55,12 @@ so the rest runs on the build machine against a simulated sensor.
   from ST's code or ours, so a register that is misread fails a test
   instead of being matched by the same mistake. It counts every rule the
   chip imposes on its host that the driver breaks.
+- **The sensor service plug-in** (`plugin/`) is a client of `/dev/imu0`,
+  not part of the driver: QNX's sensor service loads it, and it reads
+  records like any application, so the sensor keeps one bus owner.
+  `plugin/imu_sf_pack.c` pairs the accelerometer and gyroscope records
+  of each time slot and converts the units; it is portable and tested on
+  the host. `plugin/imu_sf.c` holds the functions the service calls.
 
 ## The core
 
@@ -382,3 +388,9 @@ drain held off until the FIFO overruns, a sensor missing at start, the
 wrong part, a command that fails part-way, and polling without INT2.
 After each, records come again with times that only go up, and the
 counters and flags say what happened.
+
+The plug-in's packer tests feed it records by hand: the unit
+conversions at their rounding edges and at the largest values, the two
+records of a slot in either order and split over two reads, a slot with
+one record, LOST, RESTART and SETTLING records, and the wait for the
+first temperature.

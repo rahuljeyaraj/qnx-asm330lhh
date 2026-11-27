@@ -35,8 +35,9 @@ They cover the unit conversions, the adapter to ST's register driver,
 the simulated chip itself, the bring-up, reconfiguration, shutdown and
 self-test sequences, the FIFO drain and the decoding of FIFO words into
 timestamped records, the record ring, the simulated backend that
-`-b sim` uses, the driver's options, the state machine, and recovery
-from every fault the simulated chip can make.
+`-b sim` uses, the driver's options, the state machine, recovery
+from every fault the simulated chip can make, and the sensor service
+plug-in's pairing of records into samples and its unit conversions.
 
 ## /dev/imu0 on the simulated sensor
 
@@ -99,6 +100,27 @@ what the driver writes to its standard error and the system log.
 | the driver under plms with [config/plms.conf.example](../config/plms.conf.example) (`-b sim` added to `args`), started as root with `plms -s imu <file>` | `plms -d <file>` exits with status 0; `pidin` shows the driver running as the `-U` user |
 | under plms, `kill -SEGV <pid>` twice while the normal user runs `imu-cat -n 30` in a loop | a new pid after each kill; each kill fails one `imu-cat` (`No such file or directory`), the next ones read 30 records again |
 | stop plms, then the driver by its pid | `/dev/imu0` is gone; nothing in `/var/dumps` |
+
+### The sensor service plug-in
+
+These checks need `libimu_external_sensor.so`, a sensor service unit as
+in [config/sensor.conf.example](../config/sensor.conf.example) with the
+library in a directory the service's user can read, and a small client
+of the sensor service that opens unit 1, prints the buffers it receives
+and the status events, and checks that buffer times increase. QNX 8.0
+runs one sensor service per system, so stop the running one by its pid
+and start the test service as root, for example
+`sensor -U <sensor uid>:<sensor gid> -r <dir> -c <file>`; afterwards
+stop it and start the system's own service again with its usual command
+line. Start the driver with `-b sim -c ./ctl` first.
+
+| Check | Pass |
+|---|---|
+| the test service starts | `/dev/sensor/sensor1` exists; the log has `imu: reading /dev/imu0, 8 samples per buffer` |
+| the client reads for a few seconds | every buffer has format `SENSOR_FORMAT_IMU` (24), 8 entries of `sizeof(sensor_imu_format_t)`, flags `0x80c` (acceleration, rate of turn, temperature); acceleration (0, 0, 9807) mm/s², rate of turn (0, 0, 0), temperature 25; buffer times increase |
+| `echo "0 motion 0 0 -1000000 0 0 90000" > ctl`, then the client again | acceleration (0, 0, -9807), rate of turn about (0, 0, 1.5708) rad/s |
+| SIGTERM to the driver while the client reads, then start the driver again | buffers stop; the log has `imu: lost /dev/imu0 (…); opening it again`, then `imu: reading /dev/imu0 again`; the client gets `SENSOR_STATUS_STREAMING_GAP` and buffers again, acceleration (0, 0, 9807), times still increasing |
+| stop the test service and the driver, start the system's service | `/dev/imu0` is gone; the system's service runs with its usual command line and its `/dev/sensor` entries are back |
 
 ## The Pi before the Click is wired
 
