@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sensor service unit for the imu-asm330lhh plug-in, which reads
+# /dev/imu0 and hands the samples on as SENSOR_FORMAT_IMU buffers.
+#
+# QNX 8.0 runs one sensor service per system. Either add this unit to the
+# configuration file the running service uses, numbered after its other
+# units, or start the service with a file of its own that holds it.
+# /data/imu is the directory with libimu_external_sensor.so; the service
+# must be able to read it as the user it runs as. docs/usage.md
+# describes each setting.
+
+begin SENSOR_UNIT_1
+    type = external_sensor
+    name = imu0
+    address = /data/imu/libimu_external_sensor.so
+    data_format = SENSOR_FORMAT_IMU
+    packet_size = 8
+    device = /dev/imu0
+end SENSOR_UNIT_1
