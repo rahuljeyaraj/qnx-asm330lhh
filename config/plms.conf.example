@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+// SPDX-License-Identifier: Apache-2.0
+//
+// plms configuration that runs imu-asm330lhh as a service and starts it
+// again whenever it ends. Check it with "plms -d <this file>"; start it
+// as root with "plms -s imu <this file>".
+//
+// /data/imu is the directory with imu-asm330lhh. The -U IDs are those of
+// qnxuser and the i2c and gpio groups on the Raspberry Pi 4 Quick Start
+// Target Image; "id <user>" shows them. docs/usage.md describes each
+// setting.
+
+component "imu" {
+    task "main" {
+        // The driver starts as root, which attaching /dev/imu0 needs,
+        // and switches to the -U user once the path is attached.
+        command = "/data/imu/imu-asm330lhh"
+        args = "-U 1000:1000,525,522"
+        // The driver needs the GPIO resource manager and the I2C bus.
+        waitfor_pathname("/dev/gpio/msg", 100, 10000)
+        waitfor_pathname("/dev/i2c1", 100, 10000)
+        exec()
+    }
+    task "recovery" {
+        // Start the driver again whenever it ends.
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 500
+    }
+    start_sequence = ["main"]
+}

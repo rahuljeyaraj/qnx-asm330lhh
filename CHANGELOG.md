@@ -41,5 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `imu-cat`, a client that prints records and runs the devctl commands.
 - `docs/usage.md`: options, records, devctl commands, `imu-cat` and the
   simulated sensor; a quick start in the README.
+- A driver state machine (`RUN`, `POLL`, `REINIT`, `RECOVERY`) with
+  recovery from bus errors, a sensor that stops answering or loses its
+  set-up, and lost interrupts; each change of state is logged once and
+  shown in `DCMD_IMU_GET_STATS`.
+- Polling: the FIFO is read on a timer when INT2 interrupts are missed,
+  and always with `-g none`.
+- `config/plms.conf.example`: the driver as a `plms` service that is
+  started again when it ends; `docs/usage.md` describes running under
+  plms, what clients see when the driver restarts, and known
+  limitations.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main

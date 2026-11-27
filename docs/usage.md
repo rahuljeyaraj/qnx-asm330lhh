@@ -36,8 +36,9 @@ imu-asm330lhh: ASM330LHH at 0x6b on /dev/i2c1, INT2 on GPIO22, 104 Hz, +-4 g, +-
 ```
 
 If the sensor does not answer, the driver still attaches the path and
-tries again every second; readers block until data comes. If the chip
-answers but is not an ASM330LHH, the driver stops.
+tries again every second; readers block until data comes (see
+[Recovery](#recovery)). If the chip answers but is not an ASM330LHH, the
+driver stops.
 
 ## Options
 
@@ -49,7 +50,7 @@ with a message naming it.
 | `-b backend` | `i2c` | `i2c`, or `sim` for the simulated sensor (below) |
 | `-d path` | `/dev/i2c1` | I2C device |
 | `-a addr` | `0x6b` | I2C address: `0x6a` or `0x6b` (the SDO/SA0 pin) |
-| `-g gpio` | `22` | GPIO of the INT2 line, 0 to 27, or `none` |
+| `-g gpio` | `22` | GPIO of the INT2 line, 0 to 27, or `none` to read the FIFO on a timer |
 | `-p part` | `asm330lhh` | sensor part; `asm330lhh` is the only one supported |
 | `-r hz` | `104` | data rate of both sensors: 12.5, 26, 52, 104, 208 or 416 |
 | `-A g` | `4` | accelerometer full scale: 2, 4, 8 or 16 |
@@ -118,7 +119,8 @@ The accelerometer and gyroscope samples of one time slot share a
 - A signal or a timeout ends a blocked `read()` with `EINTR`.
 - When the driver stops, a blocked `read()` fails with `ENODEV`, and the
   path disappears. If the driver was killed, the call fails with `ESRCH`.
-  Open the path again once the driver is back.
+  Open the path again once the driver is back (see
+  [What clients see when the driver restarts](#what-clients-see-when-the-driver-restarts)).
 - `write()` is not supported.
 
 ## devctl commands
@@ -234,3 +236,102 @@ deletes it, so the next lines can be written to it:
 imu-asm330lhh -b sim -c /tmp/imu-ctl -U <uid>:<gid> &
 echo "0 motion 0 0 -1000000 0 0 90000" > /tmp/imu-ctl
 ```
+
+## Recovery
+
+The driver gets back to reading by itself when the sensor stops
+answering, loses its set-up or its interrupts stop arriving.
+[architecture.md](architecture.md#states-and-recovery) has the full
+tables; in short:
+
+| State | Meaning |
+|---|---|
+| `INIT` | not reading yet, or stopped |
+| `RUN` | reading the FIFO on each INT2 interrupt |
+| `POLL` | reading the FIFO on a timer: INT2 interrupts were missed, or the driver runs with `-g none` |
+| `REINIT` | the sensor lost its set-up (a reset or a short power loss) and is being set up again |
+| `RECOVERY` | the sensor does not answer; the driver tries again every second |
+
+`imu-cat -s` shows the state and the counters (`DCMD_IMU_GET_STATS`):
+`i2c_errors`, `int_missed`, `polls`, `recoveries`, `chip_resets`,
+`overruns`, `bad_words`. Each change of state is one line in the log,
+with the reason:
+
+```
+imu-asm330lhh: RUN -> RECOVERY: no answer at 0x6b on /dev/i2c1 (3 failed transfers in a row)
+imu-asm330lhh: no answer at 0x6b on /dev/i2c1 yet (Input/output error); trying again every second
+imu-asm330lhh: RECOVERY -> RUN: sensor set up again
+imu-asm330lhh: RUN -> REINIT: the sensor lost its set-up
+imu-asm330lhh: REINIT -> RUN: sensor set up again
+imu-asm330lhh: RUN -> POLL: interrupt lost (3 ticks with data and no interrupt)
+imu-asm330lhh: POLL -> RUN: interrupts again
+```
+
+A sensor that stays away logs these two lines once, not once a second.
+Readers stay open through all of this: their reads block while there
+is no data, and the first record afterwards carries `IMU_REC_LOST` and
+`IMU_REC_RESTART`. Record times keep going up across a recovery.
+
+With `-b sim`, the `mute`, `power`, `stuck`, `nack`, `parity` and
+`freeze` commands of the control file make these faults on purpose.
+
+## Running under plms
+
+QNX's platform lifecycle manager, `plms`, can start the driver once the
+I2C and GPIO resource managers are up, and start it again if it ends. A
+component for it, also in
+[config/plms.conf.example](../config/plms.conf.example):
+
+```
+component "imu" {
+    task "main" {
+        command = "<dir>/imu-asm330lhh"
+        args = "-U <uid>:<gid>,<i2c gid>,<gpio gid>"
+        waitfor_pathname("/dev/gpio/msg", 100, 10000)
+        waitfor_pathname("/dev/i2c1", 100, 10000)
+        exec()
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 500
+    }
+    start_sequence = ["main"]
+}
+```
+
+- Check the file with `plms -d <file>`, then start the component as
+  root with `plms -s imu <file>`.
+- plms starts the driver as root, and the driver drops to the `-U` user
+  once `/dev/imu0` is attached, as it does when started by hand. When
+  plms starts it again, it starts as root and drops again.
+- With `repair = "RESTART"`, plms starts the driver again when it ends.
+  The plms documentation describes `max_tries` and `wait_time`.
+- Stopping plms does not stop the driver it started; stop that one too,
+  by its pid.
+- `plms` and its library `libplms.so.1` are part of the QNX SDP; copy
+  them to the target if its image does not have them.
+
+## What clients see when the driver restarts
+
+| What happened | A blocked `read()` | `open("/dev/imu0")` |
+|---|---|---|
+| The driver was stopped (SIGTERM, SIGINT, SIGHUP) | fails with `ENODEV` | fails with `ENOENT` until the driver is started again |
+| The driver was killed or crashed | fails with `ESRCH` | fails with `ENOENT` until plms (or someone) starts it again |
+| The driver is back | | works; the new descriptor starts at the newest record |
+
+A client that should survive a restart closes its descriptor after such
+an error and opens the path again, retrying while `open()` fails with
+`ENOENT`. Sequence numbers and record times start again with the new
+driver.
+
+## Known limitations
+
+- The driver has not yet run on the real sensor: every recovery path is
+  tested only against the simulated sensor.
+- A client waiting in `select()` or `poll()` is not woken when the
+  driver is killed, only when it stops on a signal. Give `select()` a
+  timeout and reopen the path if the descriptor fails.
+- A short power loss shows as `REINIT` when the next tick finds the
+  set-up gone, or as `RECOVERY` when a FIFO read finds the sensor still
+  booting. Either way it ends in `RUN`.
