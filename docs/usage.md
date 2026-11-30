@@ -207,10 +207,10 @@ and serves the records. It is a test mode, for trying applications and
 the driver on a Pi with nothing wired. `-d`, `-a` and `-g` are ignored.
 
 The simulated sensor lies still: +1 g on Z, no rotation, 25 °C. It
-follows the datasheet and AN5296, but some details the documents leave
-open are its own choice (see the comment at the top of
-[sim/asm330lhh_sim.h](../sim/asm330lhh_sim.h)); results on the real chip
-can differ.
+follows the datasheet and AN5296, and where they leave details open it
+does what the real chip did when they were checked; a few are still its
+own choice (see the comment at the top of
+[sim/asm330lhh_sim.h](../sim/asm330lhh_sim.h)).
 
 A script (`-s`) or the control file (`-c`) changes what it senses and
 injects faults. One command per line, `<delay ms> <command>`, where the

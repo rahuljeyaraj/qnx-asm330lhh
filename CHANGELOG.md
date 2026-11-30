@@ -53,5 +53,10 @@ The first release.
 - Host tests of the sensor code against a simulated ASM330LHH
   (`make check`), and documents on building, wiring, usage, the
   architecture and testing in `docs/`.
+- Wiring for ST's STEVAL-MKI193V1 adapter, the board the driver was
+  tested on, and the checks run on the real sensor.
+- Temperature records taken while the sensor settles after it is
+  turned on carry `IMU_REC_SETTLING`, as the accelerometer and gyroscope
+  records do: the first temperature reading after turn-on is low.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main

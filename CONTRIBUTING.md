@@ -150,7 +150,7 @@ high when the driver started, no edge came and read() blocked forever.
 Read the FIFO level once after set-up and drain it if it is above the
 watermark (ASM330LHH datasheet, FIFO_STATUS1 and FIFO_STATUS2).
 
-Tested on Raspberry Pi 4B + MikroE 6DOF IMU 15 Click, SDP 8.0.x,
+Tested on Raspberry Pi 4B + ST STEVAL-MKI193V1, SDP 8.0.x,
 BSP build <n>: restarted the driver ten times with the sensor running;
 read() returned samples every time.
 
