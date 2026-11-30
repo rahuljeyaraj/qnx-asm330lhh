@@ -47,7 +47,7 @@ Tested with: QNX SDP 8.0 and the QNX SDP 8.0 Quick Start Target Image
 for the Raspberry Pi 4, on a Raspberry Pi 4 Model B, with an ASM330LHH
 on the STEVAL-MKI193V1 and with the simulated sensor; the plug-in built
 against the SDP package `sf.sensor` 0.3.0 and run in the image's sensor
-service with the simulated sensor. Wiring:
+service with both. Wiring:
 [docs/hardware-setup.md](docs/hardware-setup.md).
 
 ## Quick start
@@ -125,9 +125,8 @@ service plug-in. The other documents:
   without `/dev/imu0` it logs `imu: cannot open /dev/imu0 (…): start
   imu-asm330lhh first`, and the service runs without that unit. It gives
   the temperature in whole degrees only, as the sensor service's IMU
-  format has it, and has run only with the simulated sensor. QNX 8.0
-  runs one sensor service per system, so the unit goes into the
-  configuration of the service that runs.
+  format has it. QNX 8.0 runs one sensor service per system, so the unit
+  goes into the configuration of the service that runs.
 
 ## Licence and provenance
 

@@ -122,6 +122,12 @@ line. Start the driver with `-b sim -c ./ctl` first.
 | SIGTERM to the driver while the client reads, then start the driver again | buffers stop; the log has `imu: lost /dev/imu0 (…); opening it again`, then `imu: reading /dev/imu0 again`; the client gets `SENSOR_STATUS_STREAMING_GAP` and buffers again, acceleration (0, 0, 9807), times still increasing |
 | stop the test service and the driver, start the system's service | `/dev/imu0` is gone; the system's service runs with its usual command line and its `/dev/sensor` entries are back |
 
+With the sensor wired, the same checks run with the driver started
+without `-b` and `-c`, and without the motion row. The board lies flat,
+chip side up. The acceleration is then about (0, 0, 9807) mm/s², the
+rate of turn near (0, 0, 0) and the temperature near room temperature,
+in place of the simulated sensor's values.
+
 ## The Pi before the sensor is wired
 
 These checks need the Pi with QNX, `i2c-bcm2711` and `rpi_gpio` running
