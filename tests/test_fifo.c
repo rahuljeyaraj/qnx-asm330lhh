@@ -483,7 +483,8 @@ test_decimation_8(void)
 /*
  * Settling: the accelerometer 1400 ticks (35 ms, DS Table 4) and the
  * gyroscope 2800 ticks (70 ms, AN5296 Table 45 note) after turn-on. The
- * temperature is never flagged.
+ * temperature shares the accelerometer's time: on the chip its first
+ * word read low (M9).
  */
 static void
 test_settling(void)
@@ -512,7 +513,7 @@ test_settling(void)
 		word_xyz(TEMP, i & 3, 0, 0, 0);
 		rec_is(3 * i, IMU_REC_GYRO, v[i].ticks, v[i].g);
 		rec_is(3 * i + 1, IMU_REC_ACCEL, v[i].ticks, v[i].xl);
-		rec_is(3 * i + 2, IMU_REC_TEMP, v[i].ticks, 0);
+		rec_is(3 * i + 2, IMU_REC_TEMP, v[i].ticks, v[i].xl);
 	}
 
 	/* The ends are counter values: they may lie past a wrap. */
