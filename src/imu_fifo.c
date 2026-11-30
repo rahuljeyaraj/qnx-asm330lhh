@@ -114,10 +114,15 @@ slot_time(const struct imu_fifo *f, int64_t slot, bool *est)
 	return (f->ref_ticks + (uint64_t)d);
 }
 
+/*
+ * The temperature word of the first slot after turn-on read about 3
+ * degrees C low on the chip, so temperature shares the accelerometer's
+ * settling time.
+ */
 static bool
 settling(const struct imu_fifo *f, uint8_t kind, uint64_t ticks)
 {
-	if (kind == IMU_REC_ACCEL)
+	if (kind == IMU_REC_ACCEL || kind == IMU_REC_TEMP)
 		return (ticks < f->xl_end);
 	if (kind == IMU_REC_GYRO)
 		return (ticks < f->g_end);

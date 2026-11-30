@@ -1487,7 +1487,9 @@ stream(bool ts_last)
 		    !T_ASSERT(ticks > on && ticks <= end))
 			t_diag("record %zu", i);
 		if (r->kind == IMU_REC_TEMP) {
-			T_EQ_U32(r->flags, 0);
+			if (!T_EQ_U32(r->flags,
+				settling_raw(r) ? IMU_REC_SETTLING : 0))
+				t_diag("record %zu", i);
 			continue;
 		}
 		/* Each slot exactly one sample period after the last. */
