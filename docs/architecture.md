@@ -205,10 +205,12 @@ and the next record gets `IMU_REC_LOST`.
   `IMU_REC_T_EST`. One sample period is six counter ticks per unit of the
   ODR coefficient (AN5296 §6).
 - The documents do not say whether the timestamp word comes before or
-  after the data words of its slot. A data word whose slot time is not
-  known yet is held until the timestamp word of its slot or the next slot
-  arrives; the drain hands on what is still held when it has read every
-  word the status counted.
+  after the data words of its slot. On the ASM330LHH it comes first,
+  then temperature, gyroscope and accelerometer. The decoder does not
+  depend on that: a data word whose slot time is not known yet is held
+  until the timestamp word of its slot or the next slot arrives; the
+  drain hands on what is still held when it has read every word the
+  status counted.
 - After an overrun an unknown number of slots is missing. Words before
   the next timestamp word are held and timed back from it.
 - The values: accelerometer in micro-g, gyroscope in milli-degrees per
@@ -216,7 +218,9 @@ and the next record gets `IMU_REC_LOST`.
   of datasheet Table 3 and the temperature scale of Table 4. The record
   also keeps the raw chip output.
 - Samples taken within 35 ms (accelerometer) or 70 ms (gyroscope) of
-  turn-on get `IMU_REC_SETTLING`.
+  turn-on get `IMU_REC_SETTLING`. So do temperature records within the
+  accelerometer's 35 ms: on the ASM330LHH the first temperature word
+  after turn-on reads a few degrees low.
 - Time only goes up for each kind of record. A bring-up resets the
   counter, so the decoder moves its time base: the sensors came on at the
   last record's time plus the host time that has passed. A

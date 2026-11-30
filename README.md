@@ -24,8 +24,8 @@ QNX's sensor service as `SENSOR_FORMAT_IMU` buffers.
 
 0.1.0 is the first release. The sensor code is tested on the build
 machine against a simulated ASM330LHH, and the whole driver has run on
-the Raspberry Pi 4 with that simulated sensor built in (`-b sim`) and
-with its I2C and GPIO code checked against an empty bus.
+the Raspberry Pi 4, both with that simulated sensor built in (`-b sim`)
+and with a real ASM330LHH on ST's STEVAL-MKI193V1 adapter.
 
 The versions follow [Semantic Versioning](https://semver.org/). What
 they cover: the driver's options and path, the records, `devctl()`
@@ -41,17 +41,18 @@ says what changed.
 | Board | Raspberry Pi 4 Model B, I2C1 and one GPIO for the interrupt |
 | OS | QNX Software Development Platform (SDP) 8.0 |
 | Sensor | STMicroelectronics ASM330LHH on I2C |
-| Sensor board | MikroElektronika 6DOF IMU 15 Click (MIKROE-4330) |
+| Sensor board | STMicroelectronics STEVAL-MKI193V1 (ASM330LHH on a DIL24 adapter), on a breadboard; MikroElektronika 6DOF IMU 15 Click (MIKROE-4330), same chip, not tested |
 
 Tested with: QNX SDP 8.0 and the QNX SDP 8.0 Quick Start Target Image
-for the Raspberry Pi 4, on a Raspberry Pi 4 Model B, with the simulated
-sensor; the plug-in built against the SDP package `sf.sensor` 0.3.0 and
-run in the image's sensor service. Wiring:
+for the Raspberry Pi 4, on a Raspberry Pi 4 Model B, with an ASM330LHH
+on the STEVAL-MKI193V1 and with the simulated sensor; the plug-in built
+against the SDP package `sf.sensor` 0.3.0 and run in the image's sensor
+service with the simulated sensor. Wiring:
 [docs/hardware-setup.md](docs/hardware-setup.md).
 
 ## Quick start
 
-Wire the Click as in [docs/hardware-setup.md](docs/hardware-setup.md),
+Wire the sensor as in [docs/hardware-setup.md](docs/hardware-setup.md),
 build as in [docs/build.md](docs/build.md), and copy `imu-asm330lhh` and
 `imu-cat` to the Pi. Start the driver as root; it drops to the user and
 groups given with `-U` once `/dev/imu0` is attached, and that user needs
@@ -99,10 +100,9 @@ service plug-in. The other documents:
 
 ## Known limitations
 
-- The driver has not run on the real sensor yet: its sensor code is
-  tested against the simulated ASM330LHH only. Some details the
-  datasheet and AN5296 leave open are the simulated sensor's own choice
-  (see [sim/asm330lhh_sim.h](sim/asm330lhh_sim.h)).
+- It has run on one ASM330LHH, on the STEVAL-MKI193V1 adapter, alone
+  on I2C1. The Click's wiring comes from its schematic, and sharing the
+  bus with other devices' drivers has not been tested.
 - ASM330LHH only (`-p asm330lhh`), and I2C only: no SPI or I3C.
 - Data rates from 12.5 to 416 Hz. The sensor's faster rates are not
   offered: their FIFO words do not fit through an I2C bus at 100 kHz.

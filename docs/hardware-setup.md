@@ -7,15 +7,73 @@ SPDX-License-Identifier: Apache-2.0
 
 The driver talks to the ASM330LHH over I2C and uses one GPIO pin, the
 chip's INT2 output, which goes high when the FIFO holds as many words as
-the watermark. This page describes the wiring of the MikroE 6DOF IMU 15
-Click to a Raspberry Pi 4 Model B and what the Pi must run. The checks
-for the wiring and the pin, with the check tool `imu-check`, are in
+the watermark. This page describes the wiring of two boards with the
+chip to a Raspberry Pi 4 Model B, and what the Pi must run. The driver
+was tested on the first, ST's STEVAL-MKI193V1 adapter. The checks for
+the wiring and the pin, with the check tool `imu-check`, are in
 [testing.md](testing.md).
 
-## Wiring
+Turn the Pi off before changing any wires, and connect GND first.
 
-The Click connects with five jumper wires. Turn the Pi off before
-changing any wires.
+## STEVAL-MKI193V1 adapter
+
+The STEVAL-MKI193V1 is ST's ASM330LHH adapter for a DIL24 socket. It
+carries the chip and two decoupling capacitors and nothing else: no
+pull-ups, and no pin tied high or low. Put it across the middle gap of a
+breadboard and use the breadboard's two rails for 3.3 V and GND.
+
+The board prints signal names next to its pins, not pin numbers. The
+square pad is VDD; the row of pins it starts is marked JP1, the other
+row JP2.
+
+| Adapter pin | Connect to |
+|---|---|
+| JP1 VDD (square pad) | 3.3 V rail |
+| JP1 VDDIO | 3.3 V rail |
+| JP1 SCx | GND rail |
+| JP1 SDx | GND rail |
+| JP2 SDO | 3.3 V rail |
+| JP2 CS | 3.3 V rail |
+| JP2 SDA | Pi header pin 3, GPIO2 (SDA1) |
+| JP2 SCL | Pi header pin 5, GPIO3 (SCL1) |
+| JP2 INT2 | Pi header pin 15, GPIO22 |
+| JP2 GND | GND rail |
+| everything else | nothing |
+
+| Pi header pin | Connect to |
+|---|---|
+| 17 (3.3 V) | 3.3 V rail |
+| 14 (GND) | GND rail |
+
+- **SCx and SDx on the JP1 side go to GND.** On this chip they are two
+  reserved pins that must be tied to VDDIO or GND (ASM330LHH datasheet,
+  pin description). The JP2 side also prints SCx, SDx, OCS and OSDO:
+  those pins are not connected on the board (the resistors that would
+  join them are not fitted, ST data brief DB3687). Leave them, OCS and
+  OSDO on JP1, INT1 and the pins without a name unconnected.
+- **SDO to 3.3 V** sets the address to 0x6b on `/dev/i2c1`. Tied to GND
+  it is 0x6a; the driver and the tool then take `-a 0x6a`. The pin has
+  no pull-up of its own, so it must not float.
+- **CS to 3.3 V** keeps the chip's I2C interface on.
+- **INT2, not INT1:** the chip's INT1 pin must not be high while it
+  powers up (ASM330LHH datasheet, pin description), so the driver uses
+  INT2 and INT1 stays unconnected. INT2 needs no pull-up: the chip drives
+  it high and low. The driver puts a pull-down on GPIO22, which holds the
+  line low while the chip does not drive it.
+- **Pull-ups:** only the Pi's own, on SDA and SCL. They are enough at the
+  bus speed the Pi uses.
+- **Pi pins 2 and 4 are 5 V**, next to pins 1 and 3. Nothing on the
+  adapter may go to them.
+- **Power cycles:** pulling only the 3.3 V wire may leave the chip
+  powered while it is idle: the Pi's pull-ups feed it through its SDA
+  and SCL pins. To switch it off for certain, power the Pi down.
+
+## MikroE 6DOF IMU 15 Click
+
+The Click (MIKROE-4330) carries the same chip with its own pull-ups,
+jumpers and an INT pin. This wiring follows the Click's schematic and
+factory jumpers; the driver has not run on a Click. It connects with
+five jumper wires:
 
 | Click pin | Pi header pin | Pi signal |
 |---|---|---|
@@ -31,21 +89,18 @@ changing any wires.
   chip's address is then 0x6b on `/dev/i2c1`.
 - **Leave CS unconnected.** The Click pulls it up to 3.3 V, which keeps
   the chip's I2C interface on.
-- **INT2, not INT1:** the chip's INT1 pin must not be pulled up while it
-  powers up (ASM330LHH datasheet, pin description), so the driver uses
-  INT2, which the Click brings to its INT pin as shipped. INT2 needs no
-  pull-up either: the chip drives it high and low. The driver puts a
-  pull-down on GPIO22, which holds the line low while the chip does not
-  drive it.
+- The interrupt select on INT2 brings the chip's INT2 to the Click's INT
+  pin, for the reason given above.
 - **3.3 V only.** The Click has no level shifter; do not connect its 5 V
   pin.
 - The Click has 10 kΩ pull-ups on SDA and SCL. The Pi has its own; both
   together are fine at the bus speed the Pi uses.
 
+## Sharing I2C1
+
 I2C1 can be shared with other devices whose addresses differ, such as a
-GT911 touch controller (0x5d) or a TLV320AIC3104 codec (0x18). The
-ASM330LHH answers at 0x6a instead of 0x6b if its address select is
-changed; the driver and the tool take `-a 0x6a` then.
+GT911 touch controller (0x5d) or a TLV320AIC3104 codec (0x18). Running
+the driver next to theirs on one bus has not been tested yet.
 
 ## What the Pi must run
 
@@ -66,7 +121,7 @@ function the pin had, with the pull-down.
 ## The check tool
 
 `imu-check` uses the driver's own I2C and GPIO code to check the bus,
-the chip and the interrupt pin, before and after the Click is wired. It
+the chip and the interrupt pin, before and after the sensor is wired. It
 is built next to the driver (`build/aarch64le/imu-check`).
 
 ```

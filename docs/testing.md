@@ -122,7 +122,7 @@ line. Start the driver with `-b sim -c ./ctl` first.
 | SIGTERM to the driver while the client reads, then start the driver again | buffers stop; the log has `imu: lost /dev/imu0 (…); opening it again`, then `imu: reading /dev/imu0 again`; the client gets `SENSOR_STATUS_STREAMING_GAP` and buffers again, acceleration (0, 0, 9807), times still increasing |
 | stop the test service and the driver, start the system's service | `/dev/imu0` is gone; the system's service runs with its usual command line and its `/dev/sensor` entries are back |
 
-## The Pi before the Click is wired
+## The Pi before the sensor is wired
 
 These checks need the Pi with QNX, `i2c-bcm2711` and `rpi_gpio` running
 (see [hardware-setup.md](hardware-setup.md#what-the-pi-must-run)), and
@@ -152,15 +152,47 @@ old function and the pull-down again.
 of 7 bytes, inside the 4096 bytes the QNX I2C framework takes in one
 transfer.
 
-## The Pi with the Click wired
+## The Pi with the sensor wired
 
-With the Click wired as in [hardware-setup.md](hardware-setup.md) and
-the Pi powered up again:
+These checks ran on an ASM330LHH on the STEVAL-MKI193V1 adapter, wired
+as in [hardware-setup.md](hardware-setup.md), with the Pi powered up
+again. Copy `imu-check`, `imu-asm330lhh` and `imu-cat` to the Pi.
+
+### The chip, with imu-check
 
 | Command | Pass |
 |---|---|
 | `imu-check probe` | `pass: WHO_AM_I at 0x6b on /dev/i2c1: 0x6b, want 0x6b` |
-| `imu-check dump` | `pass: read 56 registers …`, with the register values printed above it |
+| `imu-check write 0x12 0x05` (SW_RESET, both sensors off), then `imu-check dump` | the read-back is `0x04`; PIN_CTRL `3f`, WHO_AM_I `6b`, CTRL3_C `04`, CTRL9_XL `e0` (or `e2` if DEVICE_CONF was set before: the reset keeps that bit), the other control registers `00`, TIMESTAMP0 to TIMESTAMP3 `00` |
+| `imu-check write 0x12 0x84` (BOOT, both sensors off), then `imu-check read 0x12` | `04`: BOOT has cleared itself |
 
-Do not run `gpio` with the Click wired: the chip drives INT2, so the
+Do not run `gpio` with the sensor wired: the chip drives INT2, so the
 pin no longer follows its pull and the check fails.
+
+### The driver on the chip
+
+Start the driver as root with `-U` as above, without `-b`, and note its
+pid. Run `imu-cat` as the normal user unless the table says root.
+
+| Check | Pass |
+|---|---|
+| `imu-cat -i` | `backend i2c, /dev/i2c1 at 0x6b`, `INT2 GPIO22`, `WHO_AM_I 0x6b` |
+| `imu-cat -n 200`, the board lying flat, chip side up | accelerometer about (0, 0, +1) g, gyroscope near 0 dps, temperature near room temperature; summary: seq gaps 0, times not increasing 0, LOST 0 |
+| the same with the board on one long edge, then on one short edge | the 1 g moves to X, then to Y; the other two axes near 0 |
+| `imu-cat -n 100000 > /dev/null`, the board left alone | summary: seq gaps 0, times not increasing 0, LOST 0; `imu-cat -s`: state `RUN`, `i2c_errors 0`, `polls 0` |
+| `imu-cat -t`, and again a minute later | the sensor time and `CLOCK_MONOTONIC` move on by the same amount, to within the 0.15 % step of INTERNAL_FREQ_FINE |
+| as root: `imu-cat -C 104,4,500,30` while an `imu-cat -n 400` reads | `set-up changed`; the reader's first records after it carry `CONFIG` and `SETTLING`: the first temperature record, the first accelerometer records and the first gyroscope records, whose values swing; the records after them are steady again |
+| `imu-cat -C 104,4,500,30` as the normal user | `SET_CONFIG: Operation not permitted` |
+| as root: `imu-cat -S` while an `imu-cat -n 1000` reads | both sensors `pass`, exit status 0; the reader: seq gaps 0, times not increasing 0, `LOST` once, on the first record after the self-test |
+| SIGTERM to the driver | log: `sensor powered down`; exit status 0; `/dev/imu0` is gone; GPIO22 an input with its pull-down again |
+
+### Faults on the chip
+
+With the driver running and an `imu-cat` reading as above:
+
+| Fault | Pass |
+|---|---|
+| pull the 3.3 V wire from the rail | log: `RUN -> REINIT: the sensor lost its set-up`, then `REINIT -> RECOVERY: setting the sensor up failed (Input/output error); trying again every second`; `imu-cat -s`: state `RECOVERY` |
+| push it back | log: `RECOVERY -> RUN: sensor set up again`; the reader's first record after it carries `LOST` and `RESTART`, the next ones `SETTLING` |
+| pull the wire from header pin 15 (INT2) | log: `RUN -> POLL: interrupt lost (3 ticks with data and no interrupt)`; records keep coming, seq gaps 0, no `LOST` |
+| push it back | log: `POLL -> RUN: interrupts again`; `int_pulses` grows again and `polls` stays |
