@@ -494,9 +494,12 @@ bringup(struct imu_core *c, const struct imu_core_setup *s, bool probe_first,
 	/* Required in I2C mode (ASM330LHH datasheet, CTRL9_XL). */
 	ST_TRY(c, asm330lhh_device_conf_set(ctx, 1));
 
-	/* The counter runs while a sensor is on; start it at 0 (AN5296 §6). */
+	/*
+	 * The counter runs while a sensor is on (AN5296 §6). The SW_RESET
+	 * above has set it to 0. On the chip that reset is what clears it:
+	 * the AA key in TIMESTAMP2 did nothing while both sensors were off.
+	 */
 	ST_TRY(c, asm330lhh_timestamp_set(ctx, 1));
-	ST_TRY(c, asm330lhh_timestamp_rst(ctx));
 	ST_TRY(c,
 	    asm330lhh_read_reg(ctx, ASM330LHH_INTERNAL_FREQ_FINE, &val, 1));
 	c->freq_fine = (int8_t)val;

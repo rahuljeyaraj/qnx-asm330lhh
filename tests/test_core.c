@@ -377,7 +377,6 @@ static const struct wrec bringup_writes[] = {
 	{ 0x12, 1, { 0x44 } }, /* CTRL3_C: BDU, IF_INC */
 	{ 0x18, 1, { 0xe2 } }, /* CTRL9_XL: DEVICE_CONF */
 	{ 0x19, 1, { 0x20 } }, /* CTRL10_C: TIMESTAMP_EN */
-	{ 0x42, 1, { 0xaa } }, /* TIMESTAMP2: reset the counter */
 	{ 0x0a, 1, { 0x00 } }, /* FIFO_CTRL4: bypass */
 	{ 0x07, 1, { 0x1e } }, /* FIFO_CTRL1: WTM 30 */
 	{ 0x08, 1, { 0x00 } }, /* FIFO_CTRL2: WTM8 0 */
