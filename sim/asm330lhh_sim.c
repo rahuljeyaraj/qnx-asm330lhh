@@ -247,10 +247,12 @@ watermark(const struct asm330lhh_sim *s)
 	    (uint32_t)(s->reg[SIM_REG_FIFO_CTRL2] & FIFO_CTRL2_WTM8) << 8);
 }
 
+/* A watermark of 0 never set the flag on the chip (seen in M9). */
 static bool
 wtm_ia(const struct asm330lhh_sim *s)
 {
-	return (fifo_mode(s) != MODE_BYPASS && s->count >= watermark(s));
+	return (fifo_mode(s) != MODE_BYPASS && watermark(s) != 0 &&
+	    s->count >= watermark(s));
 }
 
 static bool
@@ -370,12 +372,17 @@ sample_g(struct asm330lhh_sim *s, uint64_t t)
 	s->status |= STATUS_GDA;
 }
 
-/* 256 LSB per degree C, 0 LSB at 25 degrees C (DS Table 4 notes). */
+/*
+ * 256 LSB per degree C, 0 LSB at 25 degrees C (DS Table 4 notes). Right
+ * after turn-on the output is not good yet; on the chip the first
+ * temperature word read about 3 degrees C low (seen in M9).
+ */
 static void
-sample_temp(struct asm330lhh_sim *s)
+sample_temp(struct asm330lhh_sim *s, uint64_t t)
 {
-	s->t_raw = clamp16(
-	    div_round(((int64_t)s->temp_mc - 25000) * 256, 1000));
+	s->t_raw = t - s->xl_on_osc < SIM_XL_SETTLE_TICKS ?
+	    SIM_SETTLING_RAW :
+	    clamp16(div_round(((int64_t)s->temp_mc - 25000) * 256, 1000));
 	s->status |= STATUS_TDA;
 }
 
@@ -440,12 +447,17 @@ fifo_push(struct asm330lhh_sim *s, unsigned int sensor, const uint8_t *data)
 	s->cnt.words_in++;
 }
 
-/* Reading the last output byte removes the word (AN5296 §7.6.7). */
+/*
+ * Reading the last output byte removes the word (AN5296 §7.6.7). The
+ * output registers keep showing it: on the chip, reads of an empty FIFO
+ * gave the last word again (seen in M9).
+ */
 static void
 fifo_pop(struct asm330lhh_sim *s)
 {
 	if (s->count == 0)
 		return;
+	memcpy(s->fifo_out, s->fifo[s->head], SIM_WORD_LEN);
 	s->head = (s->head + 1) % SIM_FIFO_WORDS;
 	s->count--;
 	s->ovr_ia = false;
@@ -494,7 +506,10 @@ push_ts(struct asm330lhh_sim *s)
  * One FIFO step at tick t. Accelerometer and gyroscope are the main
  * sensors: the fastest batched one sets the time slots and TAG_CNT steps
  * once per slot. Temperature and timestamp words only ever come with a
- * slot (AN5296 §7.4, §7.5).
+ * slot (AN5296 §7.4, §7.5). Seen on the chip (M9): a slot holds the
+ * timestamp, temperature, gyroscope and accelerometer words in that
+ * order, and the first slot after the FIFO starts has a temperature word
+ * whatever the temperature batch rate.
  */
 static void
 fifo_step(struct asm330lhh_sim *s, uint64_t t, bool xl, bool g)
@@ -503,7 +518,7 @@ fifo_step(struct asm330lhh_sim *s, uint64_t t, bool xl, bool g)
 	bool ts;
 
 	tb = temp_batch_coeff(s);
-	if (tb != 0 && t % period(tb) == 0)
+	if (tb != 0 && (s->slot == 0 || t % period(tb) == 0))
 		s->temp_due = true;
 	cx = xl && bdr_xl(s) != 0 ? coeff(bdr_xl(s)) : 0;
 	cg = g && bdr_g(s) != 0 ? coeff(bdr_g(s)) : 0;
@@ -517,14 +532,14 @@ fifo_step(struct asm330lhh_sim *s, uint64_t t, bool xl, bool g)
 	    dec != 0 && s->slot % dec == 0;
 	if (ts && !s->ts_last)
 		push_ts(s);
-	if (cg != 0 && t % period(cg) == 0)
-		push_xyz(s, SIM_TAG_GYRO, s->g_raw);
-	if (cx != 0 && t % period(cx) == 0)
-		push_xyz(s, SIM_TAG_ACCEL, s->xl_raw);
 	if (s->temp_due) {
 		push_temp(s);
 		s->temp_due = false;
 	}
+	if (cg != 0 && t % period(cg) == 0)
+		push_xyz(s, SIM_TAG_GYRO, s->g_raw);
+	if (cx != 0 && t % period(cx) == 0)
+		push_xyz(s, SIM_TAG_ACCEL, s->xl_raw);
 	if (ts && s->ts_last)
 		push_ts(s);
 	s->slot++;
@@ -559,7 +574,7 @@ events(struct asm330lhh_sim *s, uint64_t t)
 	if (g && t % period(coeff(odr_g(s))) == 0)
 		sample_g(s, t);
 	if ((xl || g) && t % period(TEMP_OUT_COEFF) == 0)
-		sample_temp(s);
+		sample_temp(s, t);
 	if (fifo_mode(s) != MODE_BYPASS)
 		fifo_step(s, t, xl, g);
 	update_int2(s);
@@ -697,11 +712,18 @@ reset_regs(struct asm330lhh_sim *s, bool rw_only)
  * SW_RESET resets PIN_CTRL, FIFO_CTRL1..4, COUNTER_BDR_REG1/2, INT1/2_CTRL,
  * CTRL1_XL..CTRL10_C, FIFO_STATUS1/2, INT_CFG0..MD2_CFG and the user
  * offsets (AN5296 §5.6): every r/w register of DS Table 18, and the FIFO.
+ * Seen on the chip (M9): DEVICE_CONF in CTRL9_XL keeps its value, and
+ * the timestamp counter goes back to 0.
  */
 static void
 sw_reset(struct asm330lhh_sim *s)
 {
+	uint8_t conf;
+
+	conf = s->reg[SIM_REG_CTRL9_XL] & CTRL9_DEVICE_CONF;
 	reset_regs(s, true);
+	s->reg[SIM_REG_CTRL9_XL] |= conf;
+	s->ts = 0;
 	fifo_clear(s);
 	s->ovr_latched = false;
 	s->slot = 0;
@@ -714,7 +736,7 @@ check_int1(struct asm330lhh_sim *s)
 	if (s->reg[SIM_REG_INT1_CTRL] != 0 ||
 	    (s->reg[SIM_REG_MD1_CFG] & ~MD1_CFG_FIXED) != 0 ||
 	    (s->reg[SIM_REG_CTRL4_C] & CTRL4_INT2_ON_INT1) != 0)
-		violation(s, "INT1 used; only INT2 is wired on the Click");
+		violation(s, "INT1 used; only INT2 is wired");
 }
 
 static void
@@ -744,10 +766,12 @@ sensor_written(struct asm330lhh_sim *s, uint8_t a, uint8_t old)
 		if (a == SIM_REG_CTRL1_XL && odr_g(s) != 0)
 			violation(s,
 			    "accelerometer on while gyro runs (AN5296 §3)");
-		if (a == SIM_REG_CTRL1_XL)
+		if (a == SIM_REG_CTRL1_XL) {
 			s->xl_on_osc = s->osc;
-		else
+			s->t_raw = SIM_SETTLING_RAW;
+		} else {
 			s->g_on_osc = s->osc;
+		}
 	}
 	check_bdr(s);
 }
@@ -806,10 +830,16 @@ write_byte(struct asm330lhh_sim *s, uint8_t a, uint8_t v)
 		s->cnt.bad_access++;
 		return;
 	case REG_RO:
-		if (a == SIM_REG_TIMESTAMP2 && v == TS_RESET_KEY)
-			s->ts = 0;
-		else
+		/*
+		 * The reset key works only while a sensor runs; with both
+		 * off the chip ignored it (seen in M9).
+		 */
+		if (a == SIM_REG_TIMESTAMP2 && v == TS_RESET_KEY) {
+			if (odr_xl(s) != 0 || odr_g(s) != 0)
+				s->ts = 0;
+		} else {
 			s->cnt.bad_access++;
+		}
 		return;
 	case REG_RW:
 		break;
@@ -910,7 +940,7 @@ read_byte(struct asm330lhh_sim *s, uint8_t a)
 
 	if (a >= SIM_REG_FIFO_DATA_OUT_TAG && a <= SIM_REG_FIFO_DATA_OUT_Z_H) {
 		if (s->count == 0)
-			return (0);
+			return (s->fifo_out[a - SIM_REG_FIFO_DATA_OUT_TAG]);
 		v = s->fifo[s->head][a - SIM_REG_FIFO_DATA_OUT_TAG];
 		if (a == SIM_REG_FIFO_DATA_OUT_Z_H)
 			fifo_pop(s);
@@ -1095,7 +1125,7 @@ sim_fault_nack(struct asm330lhh_sim *s, uint32_t n)
 	s->nack_next = n;
 }
 
-/* The Click is unplugged from the bus: no answer, INT2 low. */
+/* The sensor board is off the bus: no answer, INT2 low. */
 void
 sim_fault_mute(struct asm330lhh_sim *s, bool on)
 {

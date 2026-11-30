@@ -1424,6 +1424,8 @@ run_ms(uint32_t ms)
 static bool
 settling_raw(const struct imu_record *r)
 {
+	if (r->kind == IMU_REC_TEMP)
+		return (r->raw[0] == SIM_SETTLING_RAW);
 	return (r->raw[0] == SIM_SETTLING_RAW &&
 	    r->raw[1] == SIM_SETTLING_RAW && r->raw[2] == SIM_SETTLING_RAW);
 }
