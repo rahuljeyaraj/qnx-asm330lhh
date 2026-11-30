@@ -23,34 +23,46 @@
  * Hz, so one sample at ODR coefficient c (DS Table 118) lasts 6 * c
  * ticks: 384 ticks at 104 Hz.
  *
- * Choices the documents leave open, to be checked on the chip:
+ * Seen on the chip (M9), where the documents leave it open:
  *   - Words written in one FIFO time slot come in this order: timestamp,
- *     gyroscope, accelerometer, temperature (sim_set_ts_last() moves the
- *     timestamp to the end).
+ *     temperature, gyroscope, accelerometer (sim_set_ts_last() moves the
+ *     timestamp to the end, to test the decoder). The first slot after
+ *     the FIFO starts has a temperature word if temperature is batched.
  *   - A timestamp word carries the TAG_CNT of the data of its slot.
  *   - DIFF_FIFO counts the word shown in FIFO_DATA_OUT_TAG..Z_H; reading
- *     FIFO_DATA_OUT_Z_H (7Eh) removes it. An empty FIFO reads as zeros.
- *   - TAG_CNT and the timestamp decimation count restart at 0 when the
- *     FIFO leaves bypass mode.
+ *     FIFO_DATA_OUT_Z_H (7Eh) removes it. An empty FIFO reads as the
+ *     last word read.
+ *   - TAG_CNT restarts at 0 when the FIFO leaves bypass mode.
+ *   - FIFO_WTM_IA and the INT2 pin are set while unread words >= WTM; a
+ *     watermark of 0 never sets them.
+ *   - In continuous mode a full FIFO overwrites the oldest word and sets
+ *     FIFO_FULL_IA and both overrun flags; reading words clears
+ *     FIFO_OVR_IA, reading FIFO_STATUS2 clears FIFO_OVR_LATCHED.
+ *   - SW_RESET keeps DEVICE_CONF in CTRL9_XL and sets the timestamp
+ *     counter to 0. Writing AA to TIMESTAMP2 does nothing while both
+ *     sensors are off.
+ *   - The chip's own output swings after turn-on ended inside the windows
+ *     below. Samples within 35 ms (accelerometer, DS Table 4 Ton) or
+ *     70 ms (gyroscope, AN5296 Table 45 note) of turn-on read
+ *     SIM_SETTLING_RAW on every axis, so a test can tell them apart.
+ *   - The first temperature word after turn-on reads wrong; the model
+ *     gives SIM_SETTLING_RAW for 35 ms after the accelerometer turns on.
+ *
+ * Choices the documents leave open, not checked on the chip:
+ *   - The timestamp decimation count restarts at 0 when the FIFO leaves
+ *     bypass mode.
  *   - FIFO_FULL_IA is set from 511 unread words on (DS FIFO_STATUS2: full
- *     at the next write); FIFO_WTM_IA is set while unread words >= WTM,
- *     so a watermark of 0 keeps it set while the FIFO is enabled.
- *   - In FIFO mode a full FIFO drops new words and sets no overrun flag;
- *     in continuous mode the oldest word is overwritten and both overrun
- *     flags are set (AN5296 §7.2.8).
+ *     at the next write).
+ *   - In FIFO mode a full FIFO drops new words and sets no overrun flag.
  *   - Bypass mode clears FIFO_OVR_IA with the contents; FIFO_OVR_LATCHED
  *     stays until FIFO_STATUS2 is read.
  *   - The temperature output updates at 52 Hz while either sensor is on
  *     (DS Table 4, TODR); the temperature batch rate 1.6 Hz is taken as
  *     ODR coefficient 4096.
- *   - SW_RESET does not clear the timestamp counter (it is not in the
- *     AN5296 §5.6 list); power-on clears it.
+ *   - Power-on clears the timestamp counter.
  *   - During power-on boot the chip does not acknowledge; during a BOOT
  *     or SW_RESET in progress it answers, and any access other than a
  *     one-byte read of CTRL3_C counts as a rule violation.
- *   - Samples within 35 ms (accelerometer, DS Table 4 Ton) or 70 ms
- *     (gyroscope, AN5296 Table 45 note) of turn-on read SIM_SETTLING_RAW
- *     on every axis, so a test can tell them apart.
  * Not modelled: BDU (a burst read is atomic here), the FIFO trigger modes
  * 3, 4 and 7, STOP_ON_WTM, the CFG-change sensor, COUNTER_BDR, data-ready
  * routing, the embedded functions, filters and user offsets, open-drain
@@ -192,13 +204,14 @@ struct asm330lhh_sim {
 
 	/* FIFO. */
 	uint8_t fifo[SIM_FIFO_WORDS][SIM_WORD_LEN];
-	size_t head;	  /* oldest word */
-	size_t count;	  /* unread words */
-	bool ovr_ia;	  /* FIFO_OVR_IA */
-	bool ovr_latched; /* FIFO_OVR_LATCHED */
-	uint32_t slot;	  /* time slots since the FIFO left bypass */
-	bool temp_due;	  /* a temperature word waits for the next slot */
-	bool ts_last;	  /* the timestamp word comes last in its slot */
+	size_t head;			/* oldest word */
+	size_t count;			/* unread words */
+	uint8_t fifo_out[SIM_WORD_LEN]; /* the last word read */
+	bool ovr_ia;			/* FIFO_OVR_IA */
+	bool ovr_latched;		/* FIFO_OVR_LATCHED */
+	uint32_t slot; /* time slots since the FIFO left bypass */
+	bool temp_due; /* a temperature word waits for the next slot */
+	bool ts_last;  /* the timestamp word comes last in its slot */
 
 	bool int2; /* INT2 pin level */
 

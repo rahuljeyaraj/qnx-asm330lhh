@@ -104,7 +104,6 @@ stream(uint8_t ctrl3_bdr, uint8_t ctrl4, uint32_t wtm, uint8_t int2)
 	wr(SIM_REG_CTRL3_C, 0x44);
 	wr(SIM_REG_CTRL9_XL, 0xe2);
 	wr(SIM_REG_CTRL10_C, 0x20);
-	wr(SIM_REG_TIMESTAMP2, 0xaa);
 	wr(SIM_REG_FIFO_CTRL4, 0x00);
 	wr(SIM_REG_FIFO_CTRL1, (uint8_t)(wtm & 0xff));
 	wr(SIM_REG_FIFO_CTRL2, (uint8_t)(wtm >> 8));
@@ -216,7 +215,10 @@ test_read_only_and_reserved(void)
 	T_EQ_U32(rd(SIM_REG_WHO_AM_I), 0x6b);
 	T_EQ_U32(rd(SIM_REG_STATUS_REG), 0x00);
 
-	/* Only AA in TIMESTAMP2 clears the counter (AN5296 §6). */
+	/*
+	 * Only AA in TIMESTAMP2 clears the counter (AN5296 §6), and only
+	 * while a sensor runs: with both off the chip ignored it (M9).
+	 */
 	sim_set_timestamp(&sim, 0x12345678);
 	wr(SIM_REG_TIMESTAMP2, 0x55);
 	wr(SIM_REG_TIMESTAMP0, 0xaa);
@@ -225,7 +227,13 @@ test_read_only_and_reserved(void)
 	T_EQ_BYTES(b, ((const uint8_t[]) { 0x78, 0x56, 0x34, 0x12 }), 4);
 	wr(SIM_REG_TIMESTAMP2, 0xaa);
 	rdn(SIM_REG_TIMESTAMP0, b, 4);
+	T_EQ_BYTES(b, ((const uint8_t[]) { 0x78, 0x56, 0x34, 0x12 }), 4);
+	wr(SIM_REG_CTRL9_XL, 0xe2);
+	wr(SIM_REG_CTRL1_XL, 0x40);
+	wr(SIM_REG_TIMESTAMP2, 0xaa);
+	rdn(SIM_REG_TIMESTAMP0, b, 4);
 	T_EQ_BYTES(b, ((const uint8_t[]) { 0, 0, 0, 0 }), 4);
+	wr(SIM_REG_CTRL1_XL, 0x00);
 	T_EQ_U32(sim.cnt.bad_access, 7);
 
 	/* A burst into reserved space counts each reserved byte. */
@@ -344,13 +352,16 @@ test_sw_reset(void)
 	for (i = 0; i < T_NCASES(w); i++)
 		if (!T_EQ_U32(rd(w[i].reg),
 			w[i].reg == 0x02     ? 0x3f :
-			    w[i].reg == 0x18 ? 0xe0 :
+			    w[i].reg == 0x18 ? 0xe2 :
 					       0x00))
 			t_diag("register %02x", w[i].reg);
 	T_EQ_U32(fifo_status(&s2), 0);
 	T_EQ_U32(s2, 0);
-	/* Not in the AN5296 §5.6 list. */
-	T_EQ_U32(sim.ts, 1234);
+	/*
+	 * Not in the AN5296 §5.6 list, but seen on the chip (M9): the
+	 * counter goes to 0 and DEVICE_CONF (above, 0xe2) stays.
+	 */
+	T_EQ_U32(sim.ts, 0);
 	T_EQ_U32(rd(SIM_REG_INTERNAL_FREQ_FINE), 5);
 	T_EQ_U32(sim.cnt.rule_violations, 0);
 }
@@ -650,17 +661,18 @@ test_selftest(void)
 
 /*
  * One slot after another with timestamps every slot and temperature at
- * 52 Hz (every other 104 Hz slot): our word order, TAG_CNT 0..3, the
- * parity bit (AN5296 Table 41, §7.2.9, facts §5 tag vectors).
+ * 52 Hz (every other 104 Hz slot, and the first slot): the chip's word
+ * order and tags as seen in M9, TAG_CNT 0..3, the parity bit (AN5296
+ * Table 41, §7.2.9, facts §5 tag vectors).
  */
 static void
 test_fifo_slots(void)
 {
 	static const uint8_t tags[] = {
-		0x21, 0x09, 0x11,	/* slot 0, tick 384 */
-		0x22, 0x0a, 0x12, 0x1b, /* slot 1, tick 768: temperature */
+		0x21, 0x18, 0x09, 0x11, /* slot 0, tick 384: temperature */
+		0x22, 0x1b, 0x0a, 0x12, /* slot 1, tick 768: temperature */
 		0x24, 0x0c, 0x14,	/* slot 2 */
-		0x27, 0x0f, 0x17, 0x1e, /* slot 3 */
+		0x27, 0x1e, 0x0f, 0x17, /* slot 3 */
 		0x21, 0x09, 0x11,	/* slot 4: TAG_CNT wraps */
 	};
 	uint8_t w[T_NCASES(tags) * SIM_WORD_LEN], s2;
@@ -680,12 +692,14 @@ test_fifo_slots(void)
 	/* Timestamp at tick 384, BDR_GY | BDR_XL in Z_H (AN5296 Table 44). */
 	T_EQ_BYTES(w, ((const uint8_t[]) { 0x21, 0x80, 0x01, 0, 0, 0, 0x44 }),
 	    SIM_WORD_LEN);
-	/* Both still settling. */
-	T_EQ_BYTES(w + 7,
+	/* All three still settling. */
+	T_EQ_BYTES(w + 7, ((const uint8_t[]) { 0x18, 0x5a, 0x5a, 0, 0, 0, 0 }),
+	    SIM_WORD_LEN);
+	T_EQ_BYTES(w + 2 * 7,
 	    ((const uint8_t[]) { 0x09, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a }),
 	    SIM_WORD_LEN);
 	/* Temperature in X_L/X_H only (AN5296 Table 43): 26 C is 256. */
-	T_EQ_BYTES(w + 6 * 7, ((const uint8_t[]) { 0x1b, 0, 1, 0, 0, 0, 0 }),
+	T_EQ_BYTES(w + 12 * 7, ((const uint8_t[]) { 0x1e, 0, 1, 0, 0, 0, 0 }),
 	    SIM_WORD_LEN);
 	T_EQ_U32(fifo_status(&s2), 0);
 	T_EQ_U32(sim.cnt.words_in, T_NCASES(tags));
@@ -853,7 +867,10 @@ test_odr_codes(void)
 	T_EQ_U32(sim.cnt.rule_violations, 0);
 }
 
-/* ODR_T_BATCH 1.6, 12.5, 52 Hz as ODR coefficients 4096, 512, 128. */
+/*
+ * ODR_T_BATCH 1.6, 12.5, 52 Hz as ODR coefficients 4096, 512, 128, and
+ * one more word in the first slot (seen on the chip, M9).
+ */
 static void
 test_temp_batch(void)
 {
@@ -861,9 +878,9 @@ test_temp_batch(void)
 		uint8_t ctrl4;
 		uint32_t temp;
 	} c[] = {
-		{ 0x16, 4 },   /* 4 * 4096 / 4096 */
-		{ 0x26, 32 },  /* 4 * 4096 / 512 */
-		{ 0x36, 128 }, /* 4 * 4096 / 128 */
+		{ 0x16, 5 },   /* 4 * 4096 / 4096 + 1 */
+		{ 0x26, 33 },  /* 4 * 4096 / 512 + 1 */
+		{ 0x36, 129 }, /* 4 * 4096 / 128 + 1 */
 		{ 0x06, 0 },
 	};
 	uint32_t n[8];
@@ -956,7 +973,7 @@ test_timestamp_counter(void)
 static void
 test_fifo_burst(void)
 {
-	uint8_t a[9 * SIM_WORD_LEN], b[9 * SIM_WORD_LEN], s2, tag1, tag2;
+	uint8_t a[10 * SIM_WORD_LEN], b[10 * SIM_WORD_LEN], s2, tag1, tag2;
 	size_t i;
 
 	setup();
@@ -964,7 +981,7 @@ test_fifo_burst(void)
 	advance_ticks(3 * SLOT_104HZ);
 	twin = sim;
 	rdn(SIM_REG_FIFO_DATA_OUT_TAG, a, sizeof(a));
-	for (i = 0; i < 9; i++)
+	for (i = 0; i < 10; i++)
 		T_EQ_U32(sim_read(&twin, SIM_REG_FIFO_DATA_OUT_TAG,
 			     b + i * SIM_WORD_LEN, SIM_WORD_LEN),
 		    0);
@@ -972,11 +989,10 @@ test_fifo_burst(void)
 	T_EQ_U32(fifo_status(&s2), 0);
 	T_EQ_U32(sim_fifo_level(&twin), 0);
 
-	/* An empty FIFO reads as zeros. */
+	/* An empty FIFO reads as the last word again (seen in M9). */
 	rdn(SIM_REG_FIFO_DATA_OUT_TAG, a, SIM_WORD_LEN);
-	T_EQ_BYTES(a, ((const uint8_t[]) { 0, 0, 0, 0, 0, 0, 0 }),
-	    SIM_WORD_LEN);
-	T_EQ_U32(sim.cnt.words_out, 9);
+	T_EQ_BYTES(a, b + 9 * SIM_WORD_LEN, SIM_WORD_LEN);
+	T_EQ_U32(sim.cnt.words_out, 10);
 
 	advance_ticks(SLOT_104HZ);
 	twin = sim;
@@ -999,7 +1015,10 @@ test_fifo_burst(void)
 	T_EQ_U32(sim.cnt.rule_violations, 0);
 }
 
-/* WTM_IA, DIFF_FIFO and INT2 as a level (AN5296 §7.2.1, §7.7). */
+/*
+ * WTM_IA, DIFF_FIFO and INT2 as a level (AN5296 §7.2.1, §7.7; seen on
+ * the chip in M9: the line stays up until a read leaves WTM - 1 words).
+ */
 static void
 test_watermark(void)
 {
@@ -1007,12 +1026,13 @@ test_watermark(void)
 
 	setup();
 	stream_default();
+	/* 3 words a slot, and the first slot's temperature word. */
 	advance_ticks(9 * SLOT_104HZ);
-	T_EQ_U32(fifo_status(&s2), 27);
+	T_EQ_U32(fifo_status(&s2), 28);
 	T_EQ_U32(s2, 0x00);
 	T_ASSERT(!sim_int2_level(&sim));
 	advance_ticks(SLOT_104HZ);
-	T_EQ_U32(fifo_status(&s2), 30);
+	T_EQ_U32(fifo_status(&s2), 31);
 	T_EQ_U32(s2, 0x80);
 	T_ASSERT(sim_int2_level(&sim));
 	T_EQ_U32(sim.cnt.int2_edges, 1);
@@ -1020,7 +1040,8 @@ test_watermark(void)
 	advance_ticks(5 * SLOT_104HZ);
 	T_ASSERT(sim_int2_level(&sim));
 	T_EQ_U32(sim.cnt.int2_edges, 1);
-	rdn(SIM_REG_FIFO_DATA_OUT_TAG, w, 15 * SIM_WORD_LEN);
+	rdn(SIM_REG_FIFO_DATA_OUT_TAG, w, 16 * SIM_WORD_LEN);
+	T_EQ_U32(fifo_status(&s2), 30);
 	T_ASSERT(sim_int2_level(&sim));
 	rdn(SIM_REG_FIFO_DATA_OUT_TAG, w, SIM_WORD_LEN);
 	T_EQ_U32(fifo_status(&s2), 29);
@@ -1041,6 +1062,16 @@ test_watermark(void)
 	T_EQ_U32(fifo_status(&s2), 300);
 	T_EQ_U32(s2, 0x81);
 	T_ASSERT(sim_int2_level(&sim));
+	T_EQ_U32(sim.cnt.rule_violations, 0);
+
+	/* A watermark of 0 never sets the flag (seen on the chip, M9). */
+	setup();
+	stream(0x44, 0x46, 0, 0x08);
+	advance_ticks(10 * SLOT_104HZ);
+	T_EQ_U32(fifo_status(&s2), 30);
+	T_EQ_U32(s2, 0x00);
+	T_ASSERT(!sim_int2_level(&sim));
+	T_EQ_U32(sim.cnt.int2_edges, 0);
 	T_EQ_U32(sim.cnt.rule_violations, 0);
 }
 
@@ -1334,9 +1365,12 @@ test_bringup_bytes(void)
 			t_diag("transfer %zu: %s", i, sim.rule);
 	}
 	advance_ms(1000);
-	/* 104 slots of timestamp, gyro, accel; 1 temperature (1.6 Hz). */
-	T_EQ_U32(fifo_status(&s2), 3 * 104 + 1);
-	T_EQ_U32(sim.cnt.words_in, 3 * 104 + 1);
+	/*
+	 * 104 slots of timestamp, gyro, accel; 2 temperature words, one in
+	 * the first slot and one at 1.6 Hz.
+	 */
+	T_EQ_U32(fifo_status(&s2), 3 * 104 + 2);
+	T_EQ_U32(sim.cnt.words_in, 3 * 104 + 2);
 	T_EQ_U32(sim.cnt.int2_edges, 1);
 	T_EQ_U32(sim.cnt.rule_violations, 0);
 }

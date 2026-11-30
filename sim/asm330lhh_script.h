@@ -15,7 +15,7 @@
  *
  *	motion ax ay az gx gy gz  acceleration in ug, angular rate in mdps
  *	temp mc			  temperature in milli-degrees C
- *	mute ms			  the Click is off the bus for ms
+ *	mute ms			  the sensor is off the bus for ms
  *	nack n			  the next n transfers are not acknowledged
  *	power			  power off and on: the chip boots again
  *	parity			  the next FIFO word has a bad tag parity
