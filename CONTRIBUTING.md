@@ -201,9 +201,9 @@ and [Zephyr](https://docs.zephyrproject.org/latest/contribute/guidelines.html)
 conventions. Ordinary tools such as compilers, git and editors are not
 listed. `Co-authored-by:` is not used for AI tools.
 
-An AI tool never adds `Signed-off-by:`. Only a person can certify the
-DCO. The person who signs off has reviewed and tested every line and is
-responsible for the change, whoever or whatever typed it. The
+An AI tool adds a `Signed-off-by:` only on the instruction of the person
+it names. Only a person can certify the DCO, and the person named makes
+that statement for the change, whoever or whatever typed it. The
 maintainer's own AI-assisted commits follow the same rule.
 
 ## Branches and pull requests
