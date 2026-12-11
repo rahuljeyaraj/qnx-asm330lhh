@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <getopt.h>
 #include <hw/i2c.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -162,7 +163,7 @@ create(void)
 	struct imu_qnx *q;
 	int error;
 
-	error = imu_qnx_create(&q);
+	error = imu_qnx_create(&q, SIGEV_PULSE_PRIO_INHERIT);
 	if (error != 0) {
 		fprintf(stderr, "imu-check: %s\n", strerror(error));
 		exit(1);

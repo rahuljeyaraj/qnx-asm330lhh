@@ -71,6 +71,7 @@ struct imu_qnx_timer {
 struct imu_qnx {
 	int chid; /* private channel the pulses arrive on */
 	int coid; /* our own connection to it */
+	int prio; /* priority of the INT2 and timer pulses */
 
 	int i2c_fd;
 	uint8_t i2c_addr;
@@ -140,7 +141,7 @@ imu_qnx_wait_path(const char *path, uint32_t timeout_ms)
 }
 
 int
-imu_qnx_create(struct imu_qnx **qp)
+imu_qnx_create(struct imu_qnx **qp, int prio)
 {
 	struct imu_qnx *q;
 	int error;
@@ -150,6 +151,7 @@ imu_qnx_create(struct imu_qnx **qp)
 		return (ENOMEM);
 	q->i2c_fd = -1;
 	q->gpio_fd = -1;
+	q->prio = prio;
 
 	q->chid = ChannelCreate(_NTO_CHF_PRIVATE);
 	if (q->chid == -1) {
@@ -408,7 +410,7 @@ imu_qnx_gpio_open(struct imu_qnx *q, unsigned int gpio)
 	 * registered, and stores the pin number and level in its value,
 	 * which needs it updateable.
 	 */
-	SIGEV_PULSE_INIT(&q->int_ev, q->coid, SIGEV_PULSE_PRIO_INHERIT,
+	SIGEV_PULSE_INIT(&q->int_ev, q->coid, q->prio,
 	    IMU_QNX_PULSE_CODE(IMU_QNX_EV_INT), 0);
 	SIGEV_MAKE_UPDATEABLE(&q->int_ev);
 	if (MsgRegisterEvent(&q->int_ev, fd) == -1) {
@@ -500,8 +502,8 @@ imu_qnx_timer_start(struct imu_qnx *q, struct imu_qnx_timer *t,
 	if (period_ms == 0)
 		return (EINVAL);
 	if (!t->created) {
-		SIGEV_PULSE_INIT(&sev, q->coid, SIGEV_PULSE_PRIO_INHERIT,
-		    IMU_QNX_PULSE_CODE(ev), 0);
+		SIGEV_PULSE_INIT(&sev, q->coid, q->prio, IMU_QNX_PULSE_CODE(ev),
+		    0);
 		if (timer_create(CLOCK_MONOTONIC, &sev, &t->id) == -1)
 			return (errno);
 		t->created = true;

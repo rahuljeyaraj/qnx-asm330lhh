@@ -74,6 +74,10 @@ gyroscope, accelerometer), so 30 words is about ten samples of each.
 `-B` keeps each I2C read short, because other devices may share the
 bus.
 
+The thread that reads the sensor runs at the `-P` priority whatever
+priority the driver itself was started at. The INT2 and timer pulses
+that wake it carry the same priority.
+
 The node belongs to root. With the default mode `0644` everyone may
 read, and only root may change the set-up or run the self-test: those
 need a file descriptor opened for writing.

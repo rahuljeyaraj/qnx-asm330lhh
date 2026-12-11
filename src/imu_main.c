@@ -845,7 +845,7 @@ main(int argc, char *argv[])
 		return (1);
 	}
 
-	if ((error = imu_qnx_create(&d->q)) != 0) {
+	if ((error = imu_qnx_create(&d->q, d->o.prio)) != 0) {
 		imu_log(IMU_LOG_ERR, "channel: %s", strerror(error));
 		return (1);
 	}

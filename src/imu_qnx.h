@@ -79,8 +79,13 @@ int imu_qnx_wait_path(const char *path, uint32_t timeout_ms);
  * Allocates the platform state and creates the private channel the
  * events arrive on. Touches no hardware. Start-up, before the chip
  * thread exists.
+ *
+ * prio is the priority of the INT2 and timer pulses, and so the
+ * priority the chip thread runs at while it handles them: give the chip
+ * thread's own. SIGEV_PULSE_PRIO_INHERIT makes the receiver run at the
+ * process's start priority instead.
  */
-int imu_qnx_create(struct imu_qnx **qp);
+int imu_qnx_create(struct imu_qnx **qp, int prio);
 
 /*
  * Releases everything imu_qnx_create() and the _open() functions set up:
