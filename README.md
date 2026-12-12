@@ -88,8 +88,8 @@ source only. `make check` runs the host tests, which need no SDP.
 
 [docs/usage.md](docs/usage.md) describes the options, the records, the
 `devctl()` commands, `imu-cat`, the simulated sensor, recovery, running
-under `plms`, what clients see when the driver restarts, and the sensor
-service plug-in. The other documents:
+with a security policy and under `plms`, what clients see when the driver
+restarts, and the sensor service plug-in. The other documents:
 
 - [docs/hardware-setup.md](docs/hardware-setup.md): wiring, what the Pi
   must run, and the check tool `imu-check`.

@@ -45,6 +45,9 @@ The build copies the usage text into the driver, so `use imu-asm330lhh`
 on the target lists the options. `make clean` removes `build/`, and
 `make help` lists the targets.
 
+The driver links with `libslog2` and `libsecpol`, so the target needs
+both shared libraries. The Quick Start Target Image has them.
+
 ## Build the sensor service plug-in
 
 ```sh

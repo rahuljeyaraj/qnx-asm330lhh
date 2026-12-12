@@ -25,9 +25,12 @@ imu-asm330lhh -U <uid>:<gid>,<i2c gid>,<gpio gid> &
 ```
 
 `id <user>` shows the IDs. Without `-U` the driver stays root and says
-so in the log. It runs in the foreground, logs to the system log
-(`slog2info`) and to standard error, and stops on SIGTERM, SIGINT or
-SIGHUP. Stop it with `kill <pid>`.
+so in the log. With a QNX security policy the driver needs no root
+([Running with a security policy](#running-with-a-security-policy)).
+
+The driver runs in the foreground, logs to the system log (`slog2info`)
+and to standard error, and stops on SIGTERM, SIGINT or SIGHUP. Stop it
+with `kill <pid>`.
 
 The first log line names the sensor and its set-up, for example:
 
@@ -62,7 +65,7 @@ with a message naming it.
 | `-s file` | | `sim` only: script of motions and faults, played from the start |
 | `-c file` | | `sim` only: control file, read once a second and then deleted |
 | `-n path` | `/dev/imu0` | path to attach |
-| `-m mode` | `0644` | permissions of the path, octal |
+| `-m mode` | `0644` | permissions of the path, octal, unless a security policy sets them |
 | `-q n` | `1024` | records kept for the readers: a power of two, 64 to 65536 |
 | `-U uid:gid[,gid...]` | | user, group and supplementary groups to run as |
 | `-P prio` | `21` | priority of the thread that reads the sensor |
@@ -78,9 +81,10 @@ The thread that reads the sensor runs at the `-P` priority whatever
 priority the driver itself was started at. The INT2 and timer pulses
 that wake it carry the same priority.
 
-The node belongs to root. With the default mode `0644` everyone may
-read, and only root may change the set-up or run the self-test: those
-need a file descriptor opened for writing.
+The node belongs to the user the driver is started as, which is root
+when it is started as above. With the default mode `0644` everyone may
+read. Changing the set-up and running the self-test need a file
+descriptor opened for writing, which only that user and root can get.
 
 ## Records
 
@@ -278,6 +282,44 @@ is no data, and the first record afterwards carries `IMU_REC_LOST` and
 
 With `-b sim`, the `mute`, `power`, `stuck`, `nack`, `parity` and
 `freeze` commands of the control file make these faults on purpose.
+
+## Running with a security policy
+
+A QNX security policy gives a process a type, and its rules say what a
+process of that type may do. With a policy in force, start the driver
+with its type and as the user it runs as. It then never runs as root and
+needs no `-U`:
+
+```sh
+on -T <type> -u <uid>:<gid>,<i2c gid>,<gpio gid> imu-asm330lhh &
+```
+
+- The type needs an `allow_attach` rule for `/dev/imu0` and the
+  abilities for start-up, among them `channel_connect` for the types of
+  the I2C driver and `rpi_gpio`.
+- Once the path is attached and the I2C bus and the GPIO are open, the
+  driver changes to the type that the policy derives from its own with
+  the name `run`. It logs
+  `security policy: changed type after start-up`. The connections it
+  needs are open by then, so this second type needs no abilities to read
+  the sensor, serve clients and stop.
+- If the policy derives no such type, the driver goes on with the type
+  it was started with.
+- The type of a client needs the `channel_connect` ability for the type
+  the driver was started with.
+- Starting as root with `-U` works with a policy too. The driver changes
+  type first and then drops root, so the second type needs the `setuid`
+  and `setgid` abilities for the `-U` IDs.
+
+A `mount_point` rule for `/dev/imu0` sets the owner, the permissions and
+an access control list of the path, in place of `-m`. The driver reads
+the rule from `/proc/boot/secpol.bin` when it starts, and the policy
+need not be pushed for it. Without the rule, `/dev/imu0` belongs to the
+user the driver was started as, and that user can then change the set-up
+and run the self-test.
+
+Without a security policy the driver starts and runs as described in
+[Starting the driver](#starting-the-driver).
 
 ## Running under plms
 
