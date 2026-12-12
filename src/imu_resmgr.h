@@ -121,8 +121,9 @@ struct imu_rm {
 
 /*
  * Creates the dispatch structure, the record ring of ring_size records (a
- * power of two) and attaches path with the given permission bits. Called
- * at start-up, as root: attaching a path needs it. info is what
+ * power of two) and attaches path with the given permission bits, unless a
+ * security policy sets others. Called at start-up, as root or with a type
+ * that the security policy allows to attach path. info is what
  * DCMD_IMU_GET_INFO returns until the chip thread publishes its own.
  * Returns 0 or an errno; on failure nothing is left attached.
  */
