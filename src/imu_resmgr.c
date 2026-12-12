@@ -34,6 +34,7 @@
 #include <devctl.h>
 #include <errno.h>
 #include <pthread.h>
+#include <secpol/secpol.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -612,8 +613,17 @@ imu_rm_attach(struct imu_rm *rm, const char *path, mode_t mode,
 	rm->ocb_funcs.ocb_calloc = rm_ocb_calloc;
 	rm->ocb_funcs.ocb_free = rm_ocb_free;
 	rm->mount.funcs = &rm->ocb_funcs;
+	/*
+	 * Without this flag, an access control list that a security policy
+	 * gives the path would make the attach fail with ENOTSUP.
+	 */
+	rm->mount.conf = IOFUNC_PC_ACL;
 
-	/* The node belongs to the user that starts the driver: root. */
+	/*
+	 * The node belongs to the user that starts the driver. A security
+	 * policy can set another owner, the permissions and an access
+	 * control list for the path: secpol_resmgr_attach() applies them.
+	 */
 	iofunc_attr_init(&rm->attr, S_IFCHR | mode, NULL, NULL);
 	rm->attr.uid = geteuid();
 	rm->attr.gid = getegid();
@@ -623,8 +633,8 @@ imu_rm_attach(struct imu_rm *rm, const char *path, mode_t mode,
 	/* A devctl reply is a header and a structure: two parts. */
 	memset(&rattr, 0, sizeof(rattr));
 	rattr.nparts_max = 2;
-	rm->id = resmgr_attach(rm->dpp, &rattr, path, _FTYPE_ANY, 0,
-	    &rm->connect_funcs, &rm->io_funcs, &rm->attr);
+	rm->id = secpol_resmgr_attach(NULL, rm->dpp, &rattr, path, _FTYPE_ANY,
+	    0, &rm->connect_funcs, &rm->io_funcs, &rm->attr, NULL);
 	if (rm->id == -1) {
 		error = errno;
 		imu_log(IMU_LOG_ERR, "attach %s: %s%s", path, strerror(error),

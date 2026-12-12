@@ -53,7 +53,7 @@ COMMON_CFLAGS = -O2 -g -Iinclude -Ist -Isim $(DEPFLAGS)
 # Header dependencies. qcc ignores a bare -MMD, so pass it to the
 # preprocessor directly, which also needs the object name (-MT).
 DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
-LDLIBS	= -lslog2
+LDLIBS	= -lslog2 -lsecpol
 
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)

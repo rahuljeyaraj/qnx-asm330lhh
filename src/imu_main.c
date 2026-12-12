@@ -802,8 +802,10 @@ log_start(struct imu_drv *d)
 		    "driver %s",
 		    d->o.addr, d->o.i2c_path, d->o.gpio, what, d->o.path,
 		    IMU_VERSION);
+	/* The attach may have set the permissions of a security policy. */
 	imu_log(IMU_LOG_INFO, "%s mode %04o, running as uid %d gid %d",
-	    d->o.path, (unsigned)d->o.mode, (int)getuid(), (int)getgid());
+	    d->o.path, (unsigned)(d->rm.attr.mode & 0777), (int)getuid(),
+	    (int)getgid());
 }
 
 int

@@ -90,7 +90,7 @@ struct imu_rm {
 	dispatch_context_t *ctp;
 	resmgr_connect_funcs_t connect_funcs;
 	resmgr_io_funcs_t io_funcs;
-	int id;	       /* resmgr_attach() link, or -1 */
+	int id;	       /* secpol_resmgr_attach() link, or -1 */
 	int stop_code; /* pulse codes on our channel, or -1 */
 	int data_code;
 	int done_code;
