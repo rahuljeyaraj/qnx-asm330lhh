@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 The first release.
 
 ### Added
@@ -67,4 +69,5 @@ The first release.
 - `config/secpol.txt.example`, the rules for the driver in a QNX security
   policy, with a comment for each right.
 
-[unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
+[unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rahuljeyaraj/qnx-asm330lhh/releases/tag/v0.1.0

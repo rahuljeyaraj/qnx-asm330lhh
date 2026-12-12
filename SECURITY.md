@@ -31,8 +31,7 @@ Please include:
 
 ## Supported versions
 
-There is no release yet. Once there is, security fixes go into the
-latest release only.
+Security fixes go into the latest release only.
 
 ## Out of scope
 
