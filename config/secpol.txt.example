@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy rules for imu-asm330lhh, for a QNX 8.0 system where a
+# policy is in force. Put them in your own policy, which secpolcompile
+# compiles. docs/usage.md says how to start the driver with its type.
+#
+# The rules use these types of the rest of the policy. Change the names
+# to the ones it has, and declare them before these rules.
+#
+#   slogger2_t    slogger2, for the log
+#   devb_t        the driver of the disk that the program is on
+#   i2c1_t        the I2C driver of the sensor's bus
+#   rpi_gpio_t    rpi_gpio, for the interrupt pin
+#
+# The type of each client needs one rule:
+#
+#   allow <client type> imu_t:channel connect;
+
+type imu_t;
+# After its start the driver changes to this type, which has no rights.
+# Its bus, its pin and its path are open by then.
+type imu_t__run;
+derive_type imu_t run imu_t__run;
+
+allow_attach imu_t /dev/imu0;
+# "nonroot" gives the rights to the user it starts as. Without it only
+# root would have them.
+allow imu_t self:ability {
+    nonroot
+    # A resource manager: attaches a path and takes connections.
+    pathspace
+    public_channel
+    # Loads shared libraries.
+    prot_exec
+    map_fixed
+    settypeid:imu_t__run
+};
+allow imu_t { slogger2_t devb_t i2c1_t rpi_gpio_t }:channel connect;
+
+# The owner and the permissions of the path. Use the user and the group of
+# your clients. Others cannot read it.
+mount_point 1000:1000 rw-r----- /dev/imu0;

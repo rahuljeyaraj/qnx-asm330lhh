@@ -64,5 +64,7 @@ The first release.
   start-up it changes type with `secpol_transition_type()`, so it can be
   started with its type as an ordinary user and never run as root.
   Without a policy nothing changes.
+- `config/secpol.txt.example`, the rules for the driver in a QNX security
+  policy, with a comment for each right.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
