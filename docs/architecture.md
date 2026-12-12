@@ -15,30 +15,31 @@ not copy from them.
 The sensor code is portable C99. Only a thin outer layer knows about QNX,
 so the rest runs on the build machine against a simulated sensor.
 
-```
-  clients of /dev/imu0: open, read, select, devctl
-  ---------------------------------------------------------------------
-  src/imu_resmgr.c  the resource manager: OCBs, blocked reads, select,
-                    devctl, the command slot for the chip thread
-  src/imu_main.c    options, attach, privilege drop, threads, signals
-  ---------------------------------------------------------------------
-  src/imu_opts.c    option checks
-  src/imu_chip.c    what the chip thread does with each event: start,
-                    drain, check, recover; counters and state log lines
-  src/imu_state.c   the state machine: states, events, actions
-  src/imu_ring.c    the record ring, one position per reader
-  src/imu_core.c    bring-up, reconfiguration, shutdown, self-test,
-                    FIFO drain
-  src/imu_fifo.c    FIFO word decoder: tags, time slots, timestamps, units
-  src/imu_part.c    the part's rates, full scales and unit conversions
-  src/imu_st.c      adapter that lets ST's driver use our bus operations
-  st/asm330lhh_reg.c  ST's register driver, kept as ST publishes it
-  ---------------------------------------------------------------------
-  struct imu_bus_ops   read, write, delay, now
-  ---------------------------------------------------------------------
-  src/imu_qnx.c: I2C, rpi_gpio,  |  src/imu_simdev.c + sim/: the
-  timers, the event channel      |  simulated sensor (-b sim, tests)
-```
+![The layers of imu-asm330lhh. Programs and QNX's sensor service, through a
+plug-in, open and read /dev/imu0. The resource manager answers them from the
+record ring, which the chip thread fills. The chip thread works with a state
+machine that recovers from faults, and reaches the sensor through ST's register
+driver, which is unchanged. The QNX platform layer reaches the ASM330LHH
+through messages to i2c-bcm2711 and rpi_gpio, and gets pulses from rpi_gpio. In
+tests, a simulated sensor takes its place.](architecture.svg)
+
+| Layer | File | What is in it |
+|---|---|---|
+| Resource manager | `src/imu_resmgr.c` | the OCBs, blocked reads, `select()`, `devctl()` and the command slot for the chip thread |
+| Process | `src/imu_main.c` | options, attach, privilege drop, threads and signals |
+| | `src/imu_opts.c` | option checks |
+| Record ring | `src/imu_ring.c` | the records, with one position per reader |
+| Chip thread | `src/imu_chip.c` | what the thread does with each event (start, drain, check, recover), the counters and the state log lines |
+| | `src/imu_core.c` | bring-up, reconfiguration, shutdown, self-test and FIFO drain |
+| | `src/imu_fifo.c` | FIFO word decoder: tags, time slots, timestamps and units |
+| | `src/imu_part.c` | the part's rates, full scales and unit conversions |
+| State machine | `src/imu_state.c` | the states, events and actions |
+| ST's register driver | `st/asm330lhh_reg.c` | kept as ST publishes it |
+| | `src/imu_st.c` | adapter that lets ST's driver use our bus operations |
+| QNX platform layer | `src/imu_qnx.c` | I2C, `rpi_gpio`, timers and the event channel |
+| Simulated sensor | `src/imu_simdev.c`, `sim/` | used by the tests and by `-b sim` |
+
+Of these, `imu_resmgr.c`, `imu_main.c` and `imu_qnx.c` include QNX headers.
 
 - **`struct imu_bus_ops`** (`src/imu_bus.h`) is the only way the sensor
   code reaches the chip: read and write bytes from a register, sleep, and
