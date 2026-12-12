@@ -99,8 +99,8 @@ five jumper wires:
 ## Sharing I2C1
 
 I2C1 can be shared with other devices whose addresses differ, such as a
-GT911 touch controller (0x5d) or a TLV320AIC3104 codec (0x18). Running
-the driver next to theirs on one bus has not been tested yet.
+GT911 touch controller (0x5d), a TLV320AIC3104 codec (0x18) or an SHT40
+(0x44). The driver has run next to the drivers of these three on one bus.
 
 ## What the Pi must run
 

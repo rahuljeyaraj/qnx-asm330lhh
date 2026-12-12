@@ -100,9 +100,9 @@ restarts, and the sensor service plug-in. The other documents:
 
 ## Known limitations
 
-- It has run on one ASM330LHH, on the STEVAL-MKI193V1 adapter, alone
-  on I2C1. The Click's wiring comes from its schematic, and sharing the
-  bus with other devices' drivers has not been tested.
+- It has run on one ASM330LHH, on the STEVAL-MKI193V1 adapter, alone on
+  I2C1 and next to the drivers of an SHT40, a GT911 and a TLV320AIC3104
+  on the same bus. The Click's wiring comes from its schematic.
 - ASM330LHH only (`-p asm330lhh`), and I2C only: no SPI or I3C.
 - Data rates from 12.5 to 416 Hz. The sensor's faster rates are not
   offered: their FIFO words do not fit through an I2C bus at 100 kHz.
