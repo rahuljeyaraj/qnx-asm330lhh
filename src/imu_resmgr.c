@@ -560,6 +560,22 @@ alloc_pulse(struct imu_rm *rm, int *code,
 	return (0);
 }
 
+/* What to change when the attach fails with error, or an empty string. */
+static const char *
+attach_hint(int error)
+{
+	switch (error) {
+	case EPERM:
+		return (" (start as root, or with a security policy's type "
+			"that has the pathspace ability)");
+	case EACCES:
+		return (" (the security policy has no allow_attach rule "
+			"for it)");
+	default:
+		return ("");
+	}
+}
+
 int
 imu_rm_attach(struct imu_rm *rm, const char *path, mode_t mode,
     uint32_t ring_size, const struct imu_info *info,
@@ -638,7 +654,7 @@ imu_rm_attach(struct imu_rm *rm, const char *path, mode_t mode,
 	if (rm->id == -1) {
 		error = errno;
 		imu_log(IMU_LOG_ERR, "attach %s: %s%s", path, strerror(error),
-		    error == EPERM ? " (start as root)" : "");
+		    attach_hint(error));
 		goto out_destroy;
 	}
 
