@@ -279,11 +279,15 @@ holding it.
   pulse counts only when it comes from the driver's own process. A data
   or command pulse from a client only makes the driver look at the ring
   or the slot.
-- **Start-up.** The driver opens its backend and attaches the path as
-  root, drops to the user given with `-U`, then starts the chip thread,
-  which brings the sensor up. The path exists before the sensor runs:
-  readers block until there is data. A sensor that does not answer is
-  tried again every second (RECOVERY, below).
+- **Start-up.** The driver opens its backend and attaches the path,
+  gives up the privileges that took, then starts the chip thread, which
+  brings the sensor up. With a security policy in force it gives them up
+  by changing type with `secpol_transition_type()`, and otherwise by
+  dropping from root to the user given with `-U`. The backend is opened
+  first, so that the second type needs no abilities for it. The path
+  exists before the sensor runs: readers block until there is data. A
+  sensor that does not answer is tried again every second (RECOVERY,
+  below).
 - **Shutdown.** A signal makes the signal thread send the chip thread a
   stop event; the chip thread shuts the sensor down and stops the
   resource manager, which answers every waiting client with `ENODEV` and

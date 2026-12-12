@@ -58,5 +58,11 @@ The first release.
 - Temperature records taken while the sensor settles after it is
   turned on carry `IMU_REC_SETTLING`, as the accelerometer and gyroscope
   records do: the first temperature reading after turn-on is low.
+- Running with a QNX security policy. The driver attaches its path with
+  `secpol_resmgr_attach()`, so a `mount_point` rule can set the owner,
+  the permissions and an access control list of `/dev/imu0`. After
+  start-up it changes type with `secpol_transition_type()`, so it can be
+  started with its type as an ordinary user and never run as root.
+  Without a policy nothing changes.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-asm330lhh/commits/main
